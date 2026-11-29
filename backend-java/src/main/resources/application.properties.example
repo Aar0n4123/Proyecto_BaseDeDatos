@@ -1,0 +1,12 @@
+spring.application.name=backend
+server.port=8081
+
+# Conexión a PostgreSQL de Supabase (Shared Pooler)
+spring.datasource.url=jdbc:postgresql://aws-1-us-east-2.pooler.supabase.com:5432/postgres
+spring.datasource.username=postgres.uwlmytuwnevwpvrrpiex
+spring.datasource.password=AQUI_VA_LA_CONTRASEÑA_DE_SUPABASE
+spring.datasource.driver-class-name=org.postgresql.Driver
+
+# Configuración de JPA / Hibernate
+spring.jpa.hibernate.ddl-auto=validate
+spring.jpa.show-sql=true

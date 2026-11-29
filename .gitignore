@@ -1,0 +1,20 @@
+# Dependencias de Vue / Node
+node_modules/
+dist/
+.env
+.env.local
+
+# Compilados de Java / Maven
+target/
+*.jar
+*.war
+
+# Credenciales de Spring Boot (para no subir la contraseña de Supabase)
+application.properties
+
+# Archivos de editores y sistema operativo
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
