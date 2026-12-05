@@ -15,4 +15,11 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  // Todo lo que empiece por /api se reenvía al backend de Spring Boot (puerto 8081).
+  // Así el navegador habla con un solo origen y no hace falta configurar CORS.
+  server: {
+    proxy: {
+      '/api': 'http://localhost:8081',
+    },
+  },
 })
