@@ -1,5 +1,6 @@
 // Sesión del usuario conectado · Autoría: Nadibeth Buiz
-// Se guarda en sessionStorage: dura mientras la pestaña esté abierta y se borra al cerrarla.
+// Por defecto se guarda en sessionStorage (dura mientras la pestaña esté abierta).
+// Con «Recordarme» se guarda en localStorage y sobrevive a cerrar el navegador.
 import { reactive, computed } from 'vue'
 
 export type TipoActor = 'visitante' | 'guia' | 'comercio' | 'institucion' | 'funcionario'
@@ -15,7 +16,7 @@ const CLAVE = 'rutasvenezuela.sesion'
 
 function leer(): Usuario | null {
   try {
-    const t = sessionStorage.getItem(CLAVE)
+    const t = sessionStorage.getItem(CLAVE) ?? localStorage.getItem(CLAVE)
     return t ? (JSON.parse(t) as Usuario) : null
   } catch {
     return null
@@ -30,7 +31,7 @@ export const sesion = {
   },
   conectado: computed(() => estado.usuario !== null),
   /** Recibe la respuesta del backend (columnas en minúscula, como las devuelve PostgreSQL). */
-  iniciar(r: Record<string, unknown>) {
+  iniciar(r: Record<string, unknown>, recordar = false) {
     estado.usuario = {
       idUsuario: Number(r.idusuario),
       tipoActor: String(r.tipoactor) as TipoActor,
@@ -38,15 +39,29 @@ export const sesion = {
       nombre: String(r.nombre),
     }
     try {
-      sessionStorage.setItem(CLAVE, JSON.stringify(estado.usuario))
+      const datos = JSON.stringify(estado.usuario)
+      sessionStorage.setItem(CLAVE, datos)
+      if (recordar) localStorage.setItem(CLAVE, datos)
+      else localStorage.removeItem(CLAVE)
     } catch {
       /* el navegador no permite guardar: la sesión dura hasta recargar */
     }
+  },
+  /** Actualiza el nombre visible (por ejemplo, después de editar el perfil). */
+  renombrar(nombre: string) {
+    if (!estado.usuario) return
+    estado.usuario.nombre = nombre
+    try {
+      const datos = JSON.stringify(estado.usuario)
+      sessionStorage.setItem(CLAVE, datos)
+      if (localStorage.getItem(CLAVE)) localStorage.setItem(CLAVE, datos)
+    } catch { /* sin almacenamiento */ }
   },
   cerrar() {
     estado.usuario = null
     try {
       sessionStorage.removeItem(CLAVE)
+      localStorage.removeItem(CLAVE)
     } catch {
       /* nada que borrar */
     }

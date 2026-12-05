@@ -1,11 +1,14 @@
 package com.universidad.backend.moduloc;
 
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -16,21 +19,56 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * está fuera del horario…»), PostgreSQL lanza una excepción. Aquí se toma el mensaje
  * del gestor y se devuelve al frontend como {"error": "..."} con código 400, para que
  * la pantalla muestre exactamente la regla que se violó. Sirve a todos los módulos.
+ *
+ * Los mensajes técnicos de PK, UNIQUE, FK y CHECK se traducen a una frase entendible
+ * que conserva el nombre de la restricción (útil en la defensa para ubicarla en el DDL).
  */
 @RestControllerAdvice
 public class ManejadorErrores {
 
+    private static final Pattern RESTRICCION = Pattern.compile("constraint \"([^\"]+)\"");
+
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<Map<String, String>> errorDeBase(DataAccessException e) {
-        Throwable causa = NestedExceptionUtils.getMostSpecificCause(e);
-        String mensaje = causa.getMessage() == null ? "Error en la base de datos." : causa.getMessage();
-        // PostgreSQL antepone «ERROR: » y agrega líneas de contexto («Where: PL/pgSQL…»); se deja solo la primera.
-        mensaje = mensaje.lines().findFirst().orElse(mensaje).replaceFirst("^ERROR:\\s*", "");
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", mensaje));
+        return respuesta(e);
+    }
+
+    /** Un trigger diferido que falla al confirmar la transacción llega envuelto aquí. */
+    @ExceptionHandler(TransactionException.class)
+    public ResponseEntity<Map<String, String>> errorAlConfirmar(TransactionException e) {
+        return respuesta(e);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> peticionInvalida(IllegalArgumentException e) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", e.getMessage()));
+    }
+
+    private static ResponseEntity<Map<String, String>> respuesta(Exception e) {
+        Throwable causa = NestedExceptionUtils.getMostSpecificCause(e);
+        String mensaje = causa.getMessage() == null ? "Error en la base de datos." : causa.getMessage();
+        // PostgreSQL antepone «ERROR: » y agrega líneas de contexto («Where: PL/pgSQL…»); se deja solo la primera.
+        mensaje = mensaje.lines().findFirst().orElse(mensaje).replaceFirst("^ERROR:\\s*", "");
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", traducir(mensaje)));
+    }
+
+    static String traducir(String m) {
+        Matcher r = RESTRICCION.matcher(m);
+        String nombre = r.find() ? r.group(1) : "";
+        if (m.startsWith("duplicate key")) {
+            return "Ya existe un registro con ese identificador (" + nombre + ").";
+        }
+        if (m.contains("violates foreign key constraint")) {
+            return m.startsWith("update or delete")
+                    ? "No se puede eliminar o cambiar: otros registros dependen de él (" + nombre + ")."
+                    : "El dato relacionado no existe (" + nombre + ").";
+        }
+        if (m.contains("violates check constraint")) {
+            return "Un dato no cumple la regla " + nombre + " del modelo.";
+        }
+        if (m.contains("violates not-null constraint")) {
+            return "Falta un dato obligatorio. " + m;
+        }
+        return m;
     }
 }

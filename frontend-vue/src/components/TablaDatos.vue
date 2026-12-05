@@ -141,15 +141,19 @@ function exportarPDF() {
 </template>
 
 <style scoped>
-.controles, .paginado { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
+.controles, .paginado { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; font-size: 12.5px; }
 .espacio { flex: 1; }
-.buscar { min-width: 260px; }
-.desplazable { overflow-x: auto; border: 1px solid #e3e9ef; border-radius: 10px; background: #fff; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th { background: #bfe1f6; color: #0f2a4a; text-align: left; padding: 8px 10px; cursor: pointer; white-space: nowrap; user-select: none; }
-td { padding: 7px 10px; border-top: 1px solid #eef2f6; vertical-align: top; }
-tbody tr:nth-child(even) td { background: #fafcfe; }
-tr.resaltada td { background: #fff4e5 !important; }
-.num { text-align: right; }
-.vacio { text-align: center; color: #7a8796; padding: 24px; }
+.buscar { min-width: 260px; padding: 8px 11px; border: 1px solid var(--borde-fuerte); border-radius: 8px; outline: none; }
+.buscar:focus { border-color: #6d8be0; box-shadow: 0 0 0 3px rgba(30, 58, 138, .12); }
+.paginado select { margin-left: 6px; padding: 4px 6px; border: 1px solid var(--borde-fuerte); border-radius: 6px; }
+.desplazable { overflow-x: auto; border: 1px solid var(--borde); border-radius: 10px; background: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th { background: #f8f9fc; color: var(--tenue); text-align: left; padding: 10px 12px; cursor: pointer; white-space: nowrap; user-select: none;
+  font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; border-bottom: 1px solid var(--borde); }
+th:hover { color: var(--primario); }
+td { padding: 9px 12px; border-top: 1px solid #eef0f5; vertical-align: top; }
+tbody tr:hover td { background: #fafbfe; }
+tr.resaltada td { background: #fff7e6 !important; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.vacio { text-align: center; color: var(--tenue); padding: 24px; }
 </style>

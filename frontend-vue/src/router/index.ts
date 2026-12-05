@@ -1,35 +1,60 @@
 // Rutas de la aplicación y control de acceso por rol · Autoría: Nadibeth Buiz
-// El guardia redirige al login si no hay sesión y al inicio si el rol no tiene permiso.
-// (La protección definitiva la dan el backend y los privilegios de la base; esto evita
-//  que la interfaz muestre lo que el rol no puede usar.)
+// Cada ruta declara su título, sus migas y el texto del buscador (meta). El guardia manda al
+// login si no hay sesión y al inicio si el rol no tiene permiso. (La protección definitiva la
+// dan el backend y los privilegios de la base; esto evita mostrar lo que el rol no puede usar.)
 import { createRouter, createWebHistory } from 'vue-router'
 import { sesion, type TipoActor } from '@/stores/sesion'
 import { buscarReporte } from '@/config/reportes'
 import LoginView from '@/views/LoginView.vue'
 import AppLayout from '@/layouts/AppLayout.vue'
 
+type R = TipoActor[]
+const OFERENTES: R = ['comercio', 'guia', 'institucion']
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  scrollBehavior: () => ({ top: 0 }),
   routes: [
     { path: '/login', name: 'login', component: LoginView, meta: { publico: true } },
+    { path: '/registro', name: 'registro', component: () => import('@/views/RegistroView.vue'), meta: { publico: true } },
     {
       path: '/',
       component: AppLayout,
       children: [
-        { path: '', name: 'inicio', component: () => import('@/views/InicioView.vue') },
-        // Módulo C · Nadibeth Buiz
-        { path: 'c/mis-credenciales', component: () => import('@/views/c/MisCredencialesView.vue'), meta: { roles: ['visitante'] } },
-        { path: 'c/validador', component: () => import('@/views/c/ValidadorView.vue'), meta: { roles: ['comercio', 'guia'] } },
-        { path: 'c/experiencias', component: () => import('@/views/c/ExperienciasView.vue'), meta: { roles: ['visitante', 'guia', 'comercio', 'institucion'] } },
-        { path: 'c/guias', component: () => import('@/views/c/BuscadorGuiasView.vue'), meta: { roles: ['visitante'] } },
-        { path: 'c/mis-servicios', component: () => import('@/views/c/MisServiciosView.vue'), meta: { roles: ['comercio', 'guia', 'institucion'] } },
-        { path: 'c/funcionarios', component: () => import('@/views/c/FuncionariosView.vue'), meta: { roles: ['institucion'] } },
-        { path: 'c/bandeja', component: () => import('@/views/c/BandejaFuncionarioView.vue'), meta: { roles: ['funcionario'] } },
-        { path: 'c/vistas', component: () => import('@/views/c/VistasCView.vue'), meta: { roles: ['institucion', 'funcionario'] } },
-        // Reportes de los tres módulos (cada uno declara sus roles en config/reportes.ts)
-        { path: 'reportes/:codigo', component: () => import('@/views/ReporteView.vue'), meta: { reporte: true } },
-        // Pantallas de los módulos A y B, hasta que sus autores las entreguen
-        { path: 'pendiente/:clave', component: () => import('@/views/EnConstruccionView.vue') },
+        { path: '', name: 'inicio', component: () => import('@/views/InicioView.vue'), meta: { titulo: 'Inicio', miga: 'Inicio' } },
+        // ---------------- Módulo C · Nadibeth Buiz
+        { path: 'c/perfil', component: () => import('@/views/c/PerfilVisitanteView.vue'),
+          meta: { roles: ['visitante'], titulo: 'Mi perfil', miga: 'Inicio / Mi perfil' } },
+        { path: 'c/mi-ficha', component: () => import('@/views/c/MiFichaView.vue'),
+          meta: { roles: ['comercio', 'guia', 'institucion', 'funcionario'], titulo: 'Mi ficha', miga: 'Inicio / Perfil', buscar: false } },
+        { path: 'c/guias', component: () => import('@/views/c/GuiasView.vue'),
+          meta: { roles: ['visitante'], titulo: 'Guías para tu ruta', miga: 'Explorar / Guías', buscar: 'Buscar guía por nombre o idioma' } },
+        { path: 'c/servicios', component: () => import('@/views/c/ServiciosView.vue'),
+          meta: { roles: OFERENTES, titulo: 'Servicios publicados', miga: 'Inicio / Servicios', buscar: 'Buscar servicio o código' } },
+        { path: 'c/experiencias', component: () => import('@/views/c/ExperienciasView.vue'),
+          meta: { roles: ['visitante', 'comercio', 'guia', 'institucion'], titulo: 'Experiencias promocionales', miga: 'Inicio / Experiencias', buscar: 'Buscar experiencia, ruta o guía' } },
+        { path: 'c/experiencias/nueva', component: () => import('@/views/c/NuevaExperienciaView.vue'),
+          meta: { roles: ['comercio', 'guia'], titulo: 'Nueva experiencia promocional', miga: 'Experiencias / Nueva', buscar: false } },
+        { path: 'c/credenciales', component: () => import('@/views/c/CredencialesView.vue'),
+          meta: { roles: ['visitante'], titulo: 'Credenciales', miga: 'Inicio / Credenciales', buscar: 'Buscar hito o servicio' } },
+        { path: 'c/validador', component: () => import('@/views/c/ValidadorView.vue'),
+          meta: { roles: ['comercio', 'guia'], titulo: 'Validador de credenciales', miga: 'Inicio / Validar credenciales', buscar: false } },
+        { path: 'c/funcionarios', component: () => import('@/views/c/FuncionariosView.vue'),
+          meta: { roles: ['institucion'], titulo: 'Funcionarios y enlace', miga: 'Inicio / Funcionarios', buscar: 'Buscar por cédula o nombre' } },
+        { path: 'c/bandeja', component: () => import('@/views/c/BandejaView.vue'),
+          meta: { roles: ['funcionario'], titulo: 'Bandeja de trabajo', miga: 'Bandeja', buscar: 'Buscar incidencia, hito o tramo' } },
+        { path: 'c/vistas', component: () => import('@/views/c/VistasCView.vue'),
+          meta: { roles: ['institucion', 'funcionario'], titulo: 'Vistas del módulo C', miga: 'Reportes / Vistas', buscar: false } },
+        // ---------------- Reportes de los tres módulos (cada uno declara sus roles en config/reportes.ts)
+        { path: 'reportes', component: () => import('@/views/ReportesView.vue'),
+          meta: { titulo: 'Reportes', miga: 'Inicio / Reportes', buscar: 'Buscar reporte' } },
+        { path: 'reportes/:codigo', component: () => import('@/views/ReporteView.vue'), meta: { reporte: true, buscar: false } },
+        // ---------------- Pantallas de los módulos A y B, hasta que sus autores las entreguen
+        { path: 'pendiente/:clave', component: () => import('@/views/EnConstruccionView.vue'), meta: { titulo: 'En construcción', miga: 'Inicio', buscar: false } },
+        // Direcciones de la versión anterior
+        { path: 'c/mis-credenciales', redirect: '/c/credenciales' },
+        { path: 'c/mis-servicios', redirect: '/c/servicios' },
+        { path: 'c/validador-credenciales', redirect: '/c/validador' },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -38,15 +63,18 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   if (to.meta.publico) {
-    return sesion.usuario && to.name === 'login' ? '/' : true
+    return sesion.usuario ? '/' : true
   }
   const usuario = sesion.usuario
   if (!usuario) return { name: 'login' }
+  if (to.name === 'inicio' && usuario.tipoActor === 'funcionario') return '/c/bandeja'
   const roles = to.meta.roles as TipoActor[] | undefined
   if (roles && !roles.includes(usuario.tipoActor)) return '/'
   if (to.meta.reporte) {
     const r = buscarReporte(String(to.params.codigo))
-    if (!r || !r.roles.includes(usuario.tipoActor)) return '/'
+    if (!r || !r.roles.includes(usuario.tipoActor)) return '/reportes'
+    to.meta.titulo = r.titulo
+    to.meta.miga = `Reportes / ${r.codigo.toUpperCase()}`
   }
   return true
 })

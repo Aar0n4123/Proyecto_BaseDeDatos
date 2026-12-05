@@ -1,63 +1,94 @@
-// Menú por rol · Autoría: Nadibeth Buiz
-// Cada opción declara qué roles la ven. Las pantallas de los módulos A y B quedan
-// enlazadas a «en construcción» hasta que sus autores las completen.
+// Menú lateral por rol, tal como en los prototipos M-01 a M-21 · Autoría: Nadibeth Buiz
+// Las opciones de los módulos A (Stephany Trias) y B (Aaron Rojas) apuntan a «en construcción»
+// hasta que sus autores entreguen sus pantallas; basta con cambiar su «ruta» aquí.
 import type { TipoActor } from '@/stores/sesion'
-import { REPORTES } from './reportes'
 
 export interface OpcionMenu {
   titulo: string
   ruta: string
-  roles: TipoActor[]
-  grupo: string
+  icono: string
   modulo: 'A' | 'B' | 'C' | 'General'
   autor?: string
 }
 
-const TODOS: TipoActor[] = ['visitante', 'guia', 'comercio', 'institucion', 'funcionario']
+const A = (titulo: string, clave: string, icono: string): OpcionMenu => ({ titulo, ruta: `/pendiente/${clave}`, icono, modulo: 'A', autor: 'Stephany Trias' })
+const B = (titulo: string, clave: string, icono: string): OpcionMenu => ({ titulo, ruta: `/pendiente/${clave}`, icono, modulo: 'B', autor: 'Aaron Rojas' })
+const C = (titulo: string, ruta: string, icono: string): OpcionMenu => ({ titulo, ruta, icono, modulo: 'C', autor: 'Nadibeth Buiz' })
+const INICIO: OpcionMenu = { titulo: 'Inicio', ruta: '/', icono: 'inicio', modulo: 'General' }
+const REPORTES: OpcionMenu = { titulo: 'Reportes', ruta: '/reportes', icono: 'reportes', modulo: 'General' }
 
-export const MENU: OpcionMenu[] = [
-  { titulo: 'Inicio', ruta: '/', roles: TODOS, grupo: 'General', modulo: 'General' },
+export const MENU: Record<TipoActor, OpcionMenu[]> = {
+  visitante: [
+    A('Explorar', 'a-explorar', 'explorar'),
+    B('Buscar rutas', 'b-rutas', 'buscar'),
+    A('Agenda cultural', 'a-agenda', 'agenda'),
+    A('Mis recorridos', 'a-recorridos', 'recorrido'),
+    A('Mis visitas', 'a-visitas', 'visita'),
+    C('Credenciales', '/c/credenciales', 'credencial'),
+    C('Guías', '/c/guias', 'guias'),
+    C('Experiencias', '/c/experiencias', 'experiencia'),
+    A('Valoraciones', 'a-valoraciones', 'estrella'),
+    REPORTES,
+    C('Mi perfil', '/c/perfil', 'perfil'),
+  ],
+  comercio: [
+    INICIO,
+    C('Servicios', '/c/servicios', 'servicios'),
+    C('Experiencias', '/c/experiencias', 'experiencia'),
+    C('Validar credenciales', '/c/validador', 'validar'),
+    REPORTES,
+    C('Perfil del comercio', '/c/mi-ficha', 'tienda'),
+  ],
+  guia: [
+    INICIO,
+    C('Servicios', '/c/servicios', 'servicios'),
+    C('Experiencias', '/c/experiencias', 'experiencia'),
+    C('Validar credenciales', '/c/validador', 'validar'),
+    REPORTES,
+    C('Mi ficha de guía', '/c/mi-ficha', 'certificado'),
+  ],
+  institucion: [
+    INICIO,
+    A('Hitos', 'a-hitos', 'hito'),
+    A('Eventos', 'a-eventos', 'eventos'),
+    C('Funcionarios', '/c/funcionarios', 'funcionarios'),
+    C('Servicios', '/c/servicios', 'servicios'),
+    B('Incidencias', 'b-incidencias', 'incidencia'),
+    REPORTES,
+    C('Perfil institucional', '/c/mi-ficha', 'institucion'),
+  ],
+  funcionario: [
+    C('Bandeja', '/c/bandeja', 'bandeja'),
+    B('Incidencias', 'b-incidencias', 'incidencia'),
+    B('Hitos y tramos', 'b-tramos', 'tramo'),
+    C('Historial', '/c/bandeja?ver=historial', 'historial'),
+    REPORTES,
+    C('Mi perfil', '/c/mi-ficha', 'perfil'),
+  ],
+}
 
-  // ----- Módulo C · Nadibeth Buiz
-  { titulo: 'Mis credenciales', ruta: '/c/mis-credenciales', roles: ['visitante'], grupo: 'Boletería', modulo: 'C', autor: 'Nadibeth Buiz' },
-  { titulo: 'Validar y canjear credenciales', ruta: '/c/validador', roles: ['comercio', 'guia'], grupo: 'Boletería', modulo: 'C', autor: 'Nadibeth Buiz' },
-  { titulo: 'Experiencias promocionales', ruta: '/c/experiencias', roles: ['visitante', 'guia', 'comercio', 'institucion'], grupo: 'Boletería', modulo: 'C', autor: 'Nadibeth Buiz' },
-  { titulo: 'Buscar guías', ruta: '/c/guias', roles: ['visitante'], grupo: 'Actores', modulo: 'C', autor: 'Nadibeth Buiz' },
-  { titulo: 'Mis servicios', ruta: '/c/mis-servicios', roles: ['comercio', 'guia', 'institucion'], grupo: 'Actores', modulo: 'C', autor: 'Nadibeth Buiz' },
-  { titulo: 'Funcionarios y enlace', ruta: '/c/funcionarios', roles: ['institucion'], grupo: 'Actores', modulo: 'C', autor: 'Nadibeth Buiz' },
-  { titulo: 'Bandeja del funcionario', ruta: '/c/bandeja', roles: ['funcionario'], grupo: 'Actores', modulo: 'C', autor: 'Nadibeth Buiz' },
-  { titulo: 'Vistas del módulo C', ruta: '/c/vistas', roles: ['institucion', 'funcionario'], grupo: 'Actores', modulo: 'C', autor: 'Nadibeth Buiz' },
-
-  // ----- Módulo A · Stephany Trias (pendiente)
-  { titulo: 'Hitos y ficha integral', ruta: '/pendiente/a-hitos', roles: TODOS, grupo: 'Territorio e hitos', modulo: 'A', autor: 'Stephany Trias' },
-  { titulo: 'Mis recorridos y visitas', ruta: '/pendiente/a-recorridos', roles: ['visitante'], grupo: 'Territorio e hitos', modulo: 'A', autor: 'Stephany Trias' },
-  { titulo: 'Agenda cultural', ruta: '/pendiente/a-agenda', roles: ['visitante', 'guia', 'institucion'], grupo: 'Territorio e hitos', modulo: 'A', autor: 'Stephany Trias' },
-
-  // ----- Módulo B · Aaron Rojas (pendiente)
-  { titulo: 'Rutas', ruta: '/pendiente/b-rutas', roles: TODOS, grupo: 'Rutas y red vial', modulo: 'B', autor: 'Aaron Rojas' },
-  { titulo: 'Incidencias', ruta: '/pendiente/b-incidencias', roles: ['visitante', 'guia', 'funcionario'], grupo: 'Rutas y red vial', modulo: 'B', autor: 'Aaron Rojas' },
-  { titulo: 'Notificaciones', ruta: '/pendiente/b-notificaciones', roles: TODOS, grupo: 'Rutas y red vial', modulo: 'B', autor: 'Aaron Rojas' },
-
-  // ----- Reportes (todos los módulos)
-  ...REPORTES.map((r): OpcionMenu => ({
-    titulo: `${r.codigo.toUpperCase()} · ${r.titulo}`,
-    ruta: `/reportes/${r.codigo}`,
-    roles: r.roles,
-    grupo: 'Reportes',
-    modulo: r.modulo,
-    autor: r.autor,
-  })),
-]
+/** Texto de la pastilla de rol bajo el logo («• Oferente · Comercio»). */
+export const PASTILLA_ROL: Record<TipoActor, string> = {
+  visitante: 'Visitante',
+  comercio: 'Oferente · Comercio',
+  guia: 'Oferente · Guía',
+  institucion: 'Institución',
+  funcionario: 'Funcionario',
+}
 
 export const PENDIENTES: Record<string, { titulo: string; modulo: string; autor: string }> = {
-  'a-hitos': { titulo: 'Hitos y ficha integral (CON-01)', modulo: 'A', autor: 'Stephany Trias' },
-  'a-recorridos': { titulo: 'Mis recorridos y visitas (REQ-A-08, REQ-A-09)', modulo: 'A', autor: 'Stephany Trias' },
+  'a-explorar': { titulo: 'Explorar hitos y ficha integral (CON-01)', modulo: 'A', autor: 'Stephany Trias' },
   'a-agenda': { titulo: 'Agenda cultural (VA-A-03)', modulo: 'A', autor: 'Stephany Trias' },
-  'b-rutas': { titulo: 'Rutas (CON-02, CON-03, CON-06)', modulo: 'B', autor: 'Aaron Rojas' },
+  'a-recorridos': { titulo: 'Mis recorridos (REQ-A-08)', modulo: 'A', autor: 'Stephany Trias' },
+  'a-visitas': { titulo: 'Mis visitas (REQ-A-09)', modulo: 'A', autor: 'Stephany Trias' },
+  'a-valoraciones': { titulo: 'Valoraciones de hitos y rutas (REQ-A-10)', modulo: 'A', autor: 'Stephany Trias' },
+  'a-hitos': { titulo: 'Hitos y ficha integral (CON-01)', modulo: 'A', autor: 'Stephany Trias' },
+  'a-eventos': { titulo: 'Eventos culturales (REQ-A-06)', modulo: 'A', autor: 'Stephany Trias' },
+  'b-rutas': { titulo: 'Buscar rutas (CON-02, CON-03, CON-06)', modulo: 'B', autor: 'Aaron Rojas' },
   'b-incidencias': { titulo: 'Incidencias (REQ-B-06 a REQ-B-08)', modulo: 'B', autor: 'Aaron Rojas' },
-  'b-notificaciones': { titulo: 'Centro de notificaciones (VA-B-01)', modulo: 'B', autor: 'Aaron Rojas' },
+  'b-tramos': { titulo: 'Hitos y tramos de la red vial (REQ-B-03)', modulo: 'B', autor: 'Aaron Rojas' },
 }
 
 export function menuDe(rol: TipoActor): OpcionMenu[] {
-  return MENU.filter((o) => o.roles.includes(rol))
+  return MENU[rol] ?? []
 }
