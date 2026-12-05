@@ -1,35 +1,35 @@
-@import './base.css';
+/* Estilos generales de RutasVenezuela · Autoría: Nadibeth Buiz */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Arial, 'Segoe UI', sans-serif; background: #f4f7fa; color: #1d2733; font-size: 15px; }
+h1 { font-size: 24px; color: #0f2a4a; margin: 0 0 6px; }
+h2 { font-size: 17px; color: #0f2a4a; margin: 22px 0 6px; }
+code { background: #eef2f6; padding: 1px 5px; border-radius: 4px; }
+.tenue { color: #7a8796; }
+.miga { color: #2b7bb9; font-size: 13px; margin: 0 0 4px; }
+.tarjeta { background: #fff; border: 1px solid #e3e9ef; border-radius: 12px; }
+.etiqueta { display: inline-block; background: #e6f1fa; color: #1f5f93; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 600; }
+input, select { font: inherit; padding: 8px 10px; border: 1px solid #cdd7e1; border-radius: 8px; background: #fff; }
+input:focus, select:focus { outline: 2px solid #9cc8ea; border-color: #2b7bb9; }
+.campo { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.campo label { font-size: 13px; color: #4a5a6a; }
+.boton { font: inherit; background: #2b7bb9; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+.boton:hover { background: #22669c; }
+.boton:disabled { opacity: .5; cursor: default; }
+.boton.secundario { background: #fff; color: #2b7bb9; border: 1px solid #cfe3f2; }
+.boton.peligro { background: #c0392b; }
+.boton.pequeno { padding: 4px 10px; font-size: 13px; }
+.alerta { padding: 10px 14px; border-radius: 8px; margin: 10px 0; }
+.alerta.error { background: #fdf0ee; color: #922b21; border-left: 4px solid #c0392b; }
+.alerta.exito { background: #f0faf4; color: #1d5e37; border-left: 4px solid #1d7a46; }
+.solo-imprimir { display: none; }
 
-#app {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem;
-  font-weight: normal;
-}
-
-a,
-.green {
-  text-decoration: none;
-  color: hsla(160, 100%, 37%, 1);
-  transition: 0.4s;
-  padding: 3px;
-}
-
-@media (hover: hover) {
-  a:hover {
-    background-color: hsla(160, 100%, 37%, 0.2);
-  }
-}
-
-@media (min-width: 1024px) {
-  body {
-    display: flex;
-    place-items: center;
-  }
-
-  #app {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    padding: 0 2rem;
-  }
+/* «Exportar PDF»: al imprimir solo queda el título del reporte y la tabla */
+@media print {
+  .no-imprimir { display: none !important; }
+  .solo-imprimir { display: block; }
+  body { background: #fff; font-size: 11px; }
+  .contenido { padding: 0 !important; }
+  .desplazable { overflow: visible !important; border: none !important; }
+  th { background: #bfe1f6 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { size: landscape; margin: 12mm; }
 }
