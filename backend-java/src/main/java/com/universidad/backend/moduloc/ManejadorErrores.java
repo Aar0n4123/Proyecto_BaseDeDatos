@@ -1,5 +1,6 @@
 package com.universidad.backend.moduloc;
 
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -11,6 +12,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import com.universidad.backend.seguridad.ErrorSeguridad;
 
 /**
  * Manejo de errores de la base de datos · Autoría: Nadibeth Buiz
@@ -39,6 +42,11 @@ public class ManejadorErrores {
         return respuesta(e);
     }
 
+    @ExceptionHandler(ErrorSeguridad.class)
+    public ResponseEntity<Map<String, String>> errorSeguridad(ErrorSeguridad e) {
+        return ResponseEntity.status(e.getEstado()).body(Map.of("error", e.getMessage()));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> peticionInvalida(IllegalArgumentException e) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", e.getMessage()));
@@ -49,6 +57,10 @@ public class ManejadorErrores {
         String mensaje = causa.getMessage() == null ? "Error en la base de datos." : causa.getMessage();
         // PostgreSQL antepone «ERROR: » y agrega líneas de contexto («Where: PL/pgSQL…»); se deja solo la primera.
         mensaje = mensaje.lines().findFirst().orElse(mensaje).replaceFirst("^ERROR:\\s*", "");
+        if (causa instanceof SQLException sqlEx && "42501".equals(sqlEx.getSQLState())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Permiso denegado por las políticas de seguridad de la base de datos: " + mensaje));
+        }
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", traducir(mensaje)));
     }
 

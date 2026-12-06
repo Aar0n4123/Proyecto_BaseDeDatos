@@ -1,4 +1,5 @@
 // Menú lateral por rol, tal como en los prototipos M-01 a M-21 · Autoría: Nadibeth Buiz
+// Roles admin y auditor + Bitácora de auditoría: Aaron Rojas
 // Las opciones de los módulos A (Stephany Trias) y B (Aaron Rojas) apuntan a «en construcción»
 // hasta que sus autores entreguen sus pantallas; basta con cambiar su «ruta» aquí.
 import type { TipoActor } from '@/stores/sesion'
@@ -7,13 +8,14 @@ export interface OpcionMenu {
   titulo: string
   ruta: string
   icono: string
-  modulo: 'A' | 'B' | 'C' | 'General'
+  modulo: 'A' | 'B' | 'C' | 'Seguridad' | 'General'
   autor?: string
 }
 
 const A = (titulo: string, clave: string, icono: string): OpcionMenu => ({ titulo, ruta: `/pendiente/${clave}`, icono, modulo: 'A', autor: 'Stephany Trias' })
 const B = (titulo: string, clave: string, icono: string): OpcionMenu => ({ titulo, ruta: `/pendiente/${clave}`, icono, modulo: 'B', autor: 'Aaron Rojas' })
 const C = (titulo: string, ruta: string, icono: string): OpcionMenu => ({ titulo, ruta, icono, modulo: 'C', autor: 'Nadibeth Buiz' })
+const SEG = (titulo: string, ruta: string, icono: string): OpcionMenu => ({ titulo, ruta, icono, modulo: 'Seguridad', autor: 'Aaron Rojas' })
 const INICIO: OpcionMenu = { titulo: 'Inicio', ruta: '/', icono: 'inicio', modulo: 'General' }
 const REPORTES: OpcionMenu = { titulo: 'Reportes', ruta: '/reportes', icono: 'reportes', modulo: 'General' }
 
@@ -65,6 +67,19 @@ export const MENU: Record<TipoActor, OpcionMenu[]> = {
     REPORTES,
     C('Mi perfil', '/c/mi-ficha', 'perfil'),
   ],
+  admin: [
+    SEG('Bitácora de auditoría', '/auditoria/bitacora', 'escudo'),
+    A('Hitos y territorio', 'a-hitos', 'hito'),
+    A('Eventos', 'a-eventos', 'eventos'),
+    B('Red vial y tramos', 'b-tramos', 'tramo'),
+    B('Rutas fijas', 'b-rutas', 'ruta'),
+    B('Incidencias', 'b-incidencias', 'incidencia'),
+    C('Vistas del módulo C', '/c/vistas', 'vista'),
+    REPORTES,
+  ],
+  auditor: [
+    SEG('Bitácora de auditoría', '/auditoria/bitacora', 'escudo'),
+  ],
 }
 
 /** Texto de la pastilla de rol bajo el logo («• Oferente · Comercio»). */
@@ -74,6 +89,8 @@ export const PASTILLA_ROL: Record<TipoActor, string> = {
   guia: 'Oferente · Guía',
   institucion: 'Institución',
   funcionario: 'Funcionario',
+  admin: 'Administrador',
+  auditor: 'Auditor · Solo lectura',
 }
 
 export const PENDIENTES: Record<string, { titulo: string; modulo: string; autor: string }> = {

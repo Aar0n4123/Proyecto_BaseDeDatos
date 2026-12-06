@@ -14,6 +14,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.universidad.backend.seguridad.ContextoSeguridad;
+import com.universidad.backend.seguridad.SesionActual;
+
 /**
  * Módulo C · Actores, comercio y boletería · Autoría: Nadibeth Buiz
  *
@@ -131,7 +134,9 @@ public class ModuloCController {
     /** VA-C-01 · Canje en un paso: valida y marca canjeada en la misma operación. */
     @PostMapping("/credenciales/{codigo}/canjear")
     public Map<String, Object> canjear(@PathVariable String codigo, @RequestBody SolicitudCanje s) {
-        return filas("SELECT * FROM fn_canjear_credencial(?, ?)", codigo.trim().toUpperCase(), s.idUsuarioValidador()).get(0);
+        SesionActual sesion = ContextoSeguridad.exigir();
+        int idValidador = sesion.esRol("admin") ? s.idUsuarioValidador() : sesion.idUsuario();
+        return filas("SELECT * FROM fn_canjear_credencial(?, ?)", codigo.trim().toUpperCase(), idValidador).get(0);
     }
 
     /** REQ-C-08 U · El visitante cancela una credencial emitida (el trigger impide cancelar otra cosa). */

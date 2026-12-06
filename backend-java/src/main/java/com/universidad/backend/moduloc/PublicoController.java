@@ -12,38 +12,49 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.universidad.backend.seguridad.JwtServicio;
+import com.universidad.backend.seguridad.SesionActual;
+
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
 /**
  * Pantallas públicas del módulo C (antes de iniciar sesión) · Autoría: Nadibeth Buiz
+ * Integración con Capa 1 y Capa 2 (funciones SECURITY DEFINER y emisión de JWT): Aaron Rojas
  *
- *   M-01 · Cifras reales de la portada del inicio de sesión.
- *   M-02 · Catálogos para los formularios y registro de visitante, guía, comercio e institución
- *          (REQ-C-01 a REQ-C-05). Cada registro llama a una función de la base que crea la
- *          cuenta y el actor en la misma transacción; las reglas (RR-C-01, RR-C-11, CHECK de
- *          RIF, cédula, cuenta, etc.) las hace cumplir PostgreSQL.
- *   El funcionario no se registra solo: lo da de alta su institución (REQ-C-09).
+ *   M-01 · Cifras reales de la portada del inicio de sesión (fn_publico_estadisticas).
+ *   M-02 · Catálogos para formularios (fn_publico_catalogos) y registro de visitante, guía,
+ *          comercio e institución (fn_publico_registrar_*), de modo que la cuenta app_rutas
+ *          pueda operar con CERO privilegios directos sobre tablas.
  */
 @RestController
 @RequestMapping("/api/publico")
 public class PublicoController {
 
+    private static final TypeReference<Map<String, Object>> TIPO_MAPA = new TypeReference<>() { };
+
     private final JdbcTemplate jdbc;
+    private final JwtServicio jwt;
+    private final ObjectMapper mapper;
 
-    public PublicoController(JdbcTemplate jdbc) {
+    public PublicoController(JdbcTemplate jdbc, JwtServicio jwt, ObjectMapper mapper) {
         this.jdbc = jdbc;
+        this.jwt = jwt;
+        this.mapper = mapper;
     }
 
-    private List<String> lista(String sql) {
-        return jdbc.queryForList(sql, String.class);
-    }
-
-    /** Si una regla diferida (RR-C-01, RR-C-11) falla, que falle aquí y no al confirmar. */
-    private void verificarReglasDiferidas() {
-        jdbc.execute("SET CONSTRAINTS ALL IMMEDIATE");
-    }
-
-    private Map<String, Object> usuario(Integer id) {
-        return Filas.normalizar(jdbc.queryForMap(
-                "SELECT IdUsuario, TipoActor, Identificador, Nombre FROM v_usuario_actor WHERE IdUsuario = ?", id));
+    private Map<String, Object> conToken(Map<String, Object> filaUsuario) {
+        Map<String, Object> u = new LinkedHashMap<>(Filas.normalizar(filaUsuario));
+        Integer id = ((Number) u.get("idusuario")).intValue();
+        String tipo = String.valueOf(u.get("tipoactor"));
+        String rolBd = SesionActual.rolBdDeActor(tipo);
+        String identificador = String.valueOf(u.get("identificador"));
+        String nombre = String.valueOf(u.get("nombre"));
+        JwtServicio.TokenEmitido emitido = jwt.emitir(id, tipo, rolBd, identificador, nombre);
+        u.put("rolbd", rolBd);
+        u.put("token", emitido.token());
+        u.put("expiraen", emitido.expiraEn());
+        return u;
     }
 
     private static String texto(String s) {
@@ -54,33 +65,20 @@ public class PublicoController {
 
     @GetMapping("/estadisticas")
     public Map<String, Object> estadisticas() {
-        return Filas.normalizar(jdbc.queryForMap("""
-                SELECT (SELECT count(*) FROM hito)    AS hitos,
-                       (SELECT count(*) FROM ruta)    AS rutas,
-                       (SELECT count(*) FROM estado)  AS estados,
-                       (SELECT count(*) FROM guia)    AS guias,
-                       (SELECT count(*) FROM experiencia WHERE CURRENT_DATE BETWEEN FechaActivacion AND FechaVencimiento) AS experiencias"""));
+        return Filas.normalizar(jdbc.queryForMap(
+                "SELECT Hitos, Rutas, Estados, Guias, Experiencias FROM fn_publico_estadisticas()"));
     }
 
     // ------------------------------------------------------------------ M-02 catálogos
 
     @GetMapping("/catalogos")
     public Map<String, Object> catalogos() {
-        Map<String, Object> c = new LinkedHashMap<>();
-        Map<String, List<String>> territorio = new LinkedHashMap<>();
-        jdbc.queryForList("SELECT NombreEstado, NombreMunicipio FROM municipio ORDER BY 1, 2").forEach(f ->
-                territorio.computeIfAbsent(String.valueOf(f.get("nombreestado")), k -> new java.util.ArrayList<>())
-                          .add(String.valueOf(f.get("nombremunicipio"))));
-        c.put("territorio", territorio);
-        c.put("idiomas", lista("SELECT DISTINCT Idioma FROM guia_idioma UNION SELECT DISTINCT IdiomaNativo FROM visitante ORDER BY 1"));
-        c.put("especialidades", lista("SELECT DISTINCT Especialidad FROM guia_especialidad ORDER BY 1"));
-        c.put("acreditaciones", lista("SELECT DISTINCT Acreditacion FROM guia ORDER BY 1"));
-        c.put("categorias", lista("SELECT DISTINCT CategoriaComercial FROM comercio ORDER BY 1"));
-        c.put("tipologias", lista("SELECT DISTINCT Tipologia FROM servicio ORDER BY 1"));
-        c.put("paises", lista("SELECT DISTINCT PaisOrigen FROM visitante ORDER BY 1"));
-        c.put("niveles", List.of("nacional", "estadal", "municipal", "parroquial"));
-        c.put("gruposSanguineos", List.of("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"));
-        return c;
+        String json = jdbc.queryForObject("SELECT fn_publico_catalogos()::text", String.class);
+        try {
+            return mapper.readValue(json == null ? "{}" : json, TIPO_MAPA);
+        } catch (Exception e) {
+            throw new IllegalStateException("No se pudieron leer los catálogos públicos.", e);
+        }
     }
 
     // ------------------------------------------------------------------ M-02 registro
@@ -92,18 +90,12 @@ public class PublicoController {
     @PostMapping("/registro/visitante")
     @Transactional
     public Map<String, Object> registrarVisitante(@RequestBody RegistroVisitante r) {
-        Integer id = jdbc.queryForObject("SELECT fn_registrar_visitante(?, ?, ?, ?, ?, ?, ?, ?, ?)", Integer.class,
+        Map<String, Object> u = jdbc.queryForMap(
+                "SELECT IdUsuario, TipoActor, Identificador, Nombre FROM fn_publico_registrar_visitante(?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?)",
                 texto(r.tipoDocumento()), texto(r.numeroDocumento()), texto(r.nombres()), texto(r.apellidos()),
                 texto(r.paisOrigen()), texto(r.idiomaNativo()), texto(r.telefonoEmergencia()),
-                texto(r.grupoSanguineo()), r.clave());
-        if (r.accesibilidad() != null) {
-            for (String a : r.accesibilidad().stream().map(String::trim).filter(s -> !s.isEmpty()).distinct().toList()) {
-                jdbc.update("INSERT INTO visitante_accesibilidad (TipoDocumento, NumeroDocumento, Especificacion) VALUES (?, ?, ?)",
-                        texto(r.tipoDocumento()), texto(r.numeroDocumento()), a);
-            }
-        }
-        verificarReglasDiferidas();
-        return usuario(id);
+                texto(r.grupoSanguineo()), arreglo(r.accesibilidad()), r.clave());
+        return conToken(u);
     }
 
     public record RegistroGuia(String numeroRTN, String codigoLicencia, String nombres, String apellidos,
@@ -114,13 +106,12 @@ public class PublicoController {
     @PostMapping("/registro/guia")
     @Transactional
     public Map<String, Object> registrarGuia(@RequestBody RegistroGuia r) {
-        Integer id = jdbc.queryForObject(
-                "SELECT fn_registrar_guia(?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?::text[], ?)", Integer.class,
+        Map<String, Object> u = jdbc.queryForMap(
+                "SELECT IdUsuario, TipoActor, Identificador, Nombre FROM fn_publico_registrar_guia(?, ?, ?, ?, ?, ?, ?, ?, ?, ?::text[], ?::text[], ?)",
                 texto(r.numeroRTN()), texto(r.codigoLicencia()), texto(r.nombres()), texto(r.apellidos()),
                 texto(r.acreditacion()), r.aniosTrayectoria(), r.tarifaHoraria(), r.estadoZona(), r.municipioZona(),
                 arreglo(r.idiomas()), arreglo(r.especialidades()), r.clave());
-        verificarReglasDiferidas();
-        return usuario(id);
+        return conToken(u);
     }
 
     public record RegistroComercio(String rif, String razonSocial, String categoria, Integer aforo, String permiso,
@@ -129,11 +120,11 @@ public class PublicoController {
     @PostMapping("/registro/comercio")
     @Transactional
     public Map<String, Object> registrarComercio(@RequestBody RegistroComercio r) {
-        Integer id = jdbc.queryForObject("SELECT fn_registrar_comercio(?, ?, ?, ?, ?, ?, ?::time, ?::time, ?)", Integer.class,
+        Map<String, Object> u = jdbc.queryForMap(
+                "SELECT IdUsuario, TipoActor, Identificador, Nombre FROM fn_publico_registrar_comercio(?, ?, ?, ?, ?, ?, ?::time, ?::time, ?)",
                 texto(r.rif()), texto(r.razonSocial()), texto(r.categoria()), r.aforo(), texto(r.permiso()),
                 texto(r.cuenta()), r.horaApertura(), r.horaCierre(), r.clave());
-        verificarReglasDiferidas();
-        return usuario(id);
+        return conToken(u);
     }
 
     public record RegistroInstitucion(String rif, String denominacion, String nivel, String decreto, String clave,
@@ -143,12 +134,12 @@ public class PublicoController {
     @PostMapping("/registro/institucion")
     @Transactional
     public Map<String, Object> registrarInstitucion(@RequestBody RegistroInstitucion r) {
-        Integer id = jdbc.queryForObject("SELECT fn_registrar_institucion(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", Integer.class,
+        Map<String, Object> u = jdbc.queryForMap(
+                "SELECT IdUsuario, TipoActor, Identificador, Nombre FROM fn_publico_registrar_institucion(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 texto(r.rif()), texto(r.denominacion()), r.nivel(), texto(r.decreto()), r.clave(),
                 texto(r.cedulaEnlace()), texto(r.nombresEnlace()), texto(r.apellidosEnlace()), texto(r.cargoEnlace()),
                 texto(r.correoEnlace()), r.claveEnlace());
-        verificarReglasDiferidas();
-        return usuario(id);
+        return conToken(u);
     }
 
     /** Lista de Java → literal de arreglo de PostgreSQL ({"a","b"}), escapando comillas. */

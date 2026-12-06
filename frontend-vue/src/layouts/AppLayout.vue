@@ -38,17 +38,18 @@ const migas = computed(() => String(route.meta.miga ?? 'Inicio'))
 const placeholder = computed(() => String(route.meta.buscar ?? 'Buscar hitos, rutas o servicios'))
 watch(() => route.path, () => { ui.busqueda = '' })
 
-// ---- Notificaciones (tabla NOTIFICACION del módulo B, solo lectura)
+// ---- Notificaciones (tabla NOTIFICACION del módulo B; solo para los 5 actores de USUARIO)
+const tieneNotifs = computed(() => !!sesion.usuario && !['admin', 'auditor'].includes(sesion.usuario.tipoActor))
 const notifs = ref<Record<string, unknown>[]>([])
 const abiertas = ref(false)
 const sinLeer = computed(() => notifs.value.filter((n) => n.estatuslectura !== 'leído').length)
 async function cargarNotificaciones() {
-  if (!sesion.usuario) return
+  if (!tieneNotifs.value || !sesion.usuario) return
   try { notifs.value = (await http.get(`/c/usuarios/${sesion.usuario.idUsuario}/notificaciones`)).data } catch { notifs.value = [] }
 }
 async function alternarNotificaciones() {
   abiertas.value = !abiertas.value
-  if (!abiertas.value && sinLeer.value && sesion.usuario) {
+  if (!abiertas.value && sinLeer.value && sesion.usuario && tieneNotifs.value) {
     try { await http.post(`/c/usuarios/${sesion.usuario.idUsuario}/notificaciones/leidas`) } catch { /* no crítico */ }
     notifs.value = notifs.value.map((n) => ({ ...n, estatuslectura: 'leído' }))
   }
@@ -71,7 +72,7 @@ function salir() {
       <span v-if="sesion.usuario" class="pastilla-rol">• {{ PASTILLA_ROL[sesion.usuario.tipoActor] }}</span>
 
       <nav>
-        <RouterLink v-for="o in opciones" :key="o.ruta" :to="o.ruta" class="opcion" :class="{ activa: activa(o.ruta), pendiente: o.modulo === 'A' || o.modulo === 'B' }"
+        <RouterLink v-for="o in opciones" :key="o.ruta" :to="o.ruta" class="opcion" :class="{ activa: activa(o.ruta), pendiente: o.ruta.startsWith('/pendiente/') }"
                     :title="o.autor ? `Módulo ${o.modulo} · ${o.autor}` : ''">
           <Icono :nombre="o.icono" :tam="17" />
           <span>{{ o.titulo }}</span>
@@ -107,7 +108,7 @@ function salir() {
             <Icono nombre="buscar" :tam="15" />
             <input v-model="ui.busqueda" type="search" :placeholder="placeholder" :aria-label="placeholder" />
           </label>
-          <div class="campana-caja">
+          <div v-if="tieneNotifs" class="campana-caja">
             <button class="campana" :class="{ abierta: abiertas }" aria-label="Notificaciones" @click="alternarNotificaciones">
               <Icono nombre="campana" :tam="17" />
               <span v-if="sinLeer" class="punto-rojo" />

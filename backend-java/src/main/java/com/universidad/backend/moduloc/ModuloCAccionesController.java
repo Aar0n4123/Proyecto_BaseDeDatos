@@ -20,6 +20,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.universidad.backend.seguridad.ContextoSeguridad;
+import com.universidad.backend.seguridad.SesionActual;
+
 /**
  * Módulo C · Operaciones de las pantallas M-03 a M-08, M-20 y M-21 · Autoría: Nadibeth Buiz
  *
@@ -228,11 +231,13 @@ public class ModuloCAccionesController {
     /** REQ-C-06 C · RR-C-13 (solo comercio, guía o institución) lo verifica su trigger. */
     @PostMapping("/servicios")
     public Map<String, Object> crearServicio(@RequestBody Servicio s) {
+        SesionActual sesion = ContextoSeguridad.exigir();
+        Integer idOferente = sesion.esRol("admin") ? s.idUsuarioOferente() : sesion.idUsuario();
         jdbc.update("""
                 INSERT INTO servicio (CodigoServicio, NombreServicio, Tipologia, Descripcion, Precio, Latitud, Longitud, Elevacion, IdUsuarioOferente)
                 VALUES (upper(?), ?, ?, ?, ?, ?, ?, ?, ?)""",
                 t(s.codigoServicio()), t(s.nombreServicio()), t(s.tipologia()), t(s.descripcion()), s.precio(),
-                s.latitud(), s.longitud(), s.elevacion(), s.idUsuarioOferente());
+                s.latitud(), s.longitud(), s.elevacion(), idOferente);
         return ok("Servicio " + t(s.codigoServicio()).toUpperCase() + " publicado.");
     }
 
@@ -352,7 +357,9 @@ public class ModuloCAccionesController {
     /** REQ-C-08 C · La base calcula el monto, asigna el validador (RR-C-02) y revisa el horario (RE-19). */
     @PostMapping("/credenciales")
     public Map<String, Object> emitir(@RequestBody NuevaCredencial n) {
-        Map<String, Object> v = fila("SELECT TipoDocumento, NumeroDocumento FROM visitante WHERE IdUsuario = ?", n.idUsuario());
+        SesionActual sesion = ContextoSeguridad.exigir();
+        int idVisitante = sesion.esRol("admin") ? n.idUsuario() : sesion.idUsuario();
+        Map<String, Object> v = fila("SELECT TipoDocumento, NumeroDocumento FROM visitante WHERE IdUsuario = ?", idVisitante);
         HitoRef h = n.hito();
         String codigo = jdbc.queryForObject("SELECT fn_emitir_credencial(?, ?, ?, ?, ?, ?, ?, ?, ?)", String.class,
                 v.get("tipodocumento"), v.get("numerodocumento"), n.fechaHora(), n.beneficiarios(),
@@ -461,9 +468,11 @@ public class ModuloCAccionesController {
     @PostMapping("/incidencias/{numero}/confirmar")
     @Transactional
     public Map<String, Object> confirmar(@PathVariable int numero, @RequestBody AccionFuncionario a) {
+        SesionActual sesion = ContextoSeguridad.exigir();
+        String cedula = sesion.esRol("admin") ? a.cedula() : sesion.identificador();
         int n = jdbc.update("UPDATE incidencia SET Estatus = 'activo' WHERE NumeroReporte = ? AND Estatus = 'preliminar'", numero);
         if (n == 0) throw new IllegalArgumentException("La incidencia " + numero + " ya no está preliminar.");
-        jdbc.update("INSERT INTO gestiona (NumeroReporte, CedulaFuncionario, FechaHoraValidacion) VALUES (?, ?, LOCALTIMESTAMP)", numero, a.cedula());
+        jdbc.update("INSERT INTO gestiona (NumeroReporte, CedulaFuncionario, FechaHoraValidacion) VALUES (?, ?, LOCALTIMESTAMP)", numero, cedula);
         return ok("Incidencia " + numero + " confirmada: ahora está activa y en tu gestión.");
     }
 
@@ -471,10 +480,12 @@ public class ModuloCAccionesController {
     @PostMapping("/incidencias/{numero}/descartar")
     @Transactional
     public Map<String, Object> descartar(@PathVariable int numero, @RequestBody AccionFuncionario a) {
+        SesionActual sesion = ContextoSeguridad.exigir();
+        String cedula = sesion.esRol("admin") ? a.cedula() : sesion.identificador();
         Integer prelim = jdbc.queryForObject("SELECT count(*) FROM incidencia WHERE NumeroReporte = ? AND Estatus = 'preliminar'", Integer.class, numero);
         if (prelim == null || prelim == 0) throw new IllegalArgumentException("La incidencia " + numero + " ya no está preliminar.");
-        jdbc.update("INSERT INTO gestiona (NumeroReporte, CedulaFuncionario, FechaHoraValidacion) VALUES (?, ?, LOCALTIMESTAMP)", numero, a.cedula());
-        jdbc.update("UPDATE gestiona SET FechaHoraCierre = LOCALTIMESTAMP WHERE NumeroReporte = ? AND CedulaFuncionario = ?", numero, a.cedula());
+        jdbc.update("INSERT INTO gestiona (NumeroReporte, CedulaFuncionario, FechaHoraValidacion) VALUES (?, ?, LOCALTIMESTAMP)", numero, cedula);
+        jdbc.update("UPDATE gestiona SET FechaHoraCierre = LOCALTIMESTAMP WHERE NumeroReporte = ? AND CedulaFuncionario = ?", numero, cedula);
         return ok("Reporte " + numero + " descartado y cerrado.");
     }
 
@@ -482,8 +493,10 @@ public class ModuloCAccionesController {
     @PostMapping("/incidencias/{numero}/prorroga")
     @Transactional
     public Map<String, Object> prorroga(@PathVariable int numero, @RequestBody AccionFuncionario a) {
+        SesionActual sesion = ContextoSeguridad.exigir();
+        String cedula = sesion.esRol("admin") ? a.cedula() : sesion.identificador();
         Integer mia = jdbc.queryForObject("SELECT count(*) FROM gestiona WHERE NumeroReporte = ? AND CedulaFuncionario = ? AND FechaHoraCierre IS NULL",
-                Integer.class, numero, a.cedula());
+                Integer.class, numero, cedula);
         if (mia == null || mia == 0) throw new IllegalArgumentException("Solo el funcionario que gestiona la incidencia puede otorgar prórrogas.");
         jdbc.update("INSERT INTO prorroga (NumeroReporte, NuevaFechaResolucion, Justificacion) VALUES (?, ?, ?)",
                 numero, a.nuevaFecha(), t(a.justificacion()));
@@ -493,8 +506,10 @@ public class ModuloCAccionesController {
     /** Cerrar la gestión: el trigger de GESTIONA pasa la incidencia a «resuelto». */
     @PostMapping("/incidencias/{numero}/cerrar")
     public Map<String, Object> cerrar(@PathVariable int numero, @RequestBody AccionFuncionario a) {
+        SesionActual sesion = ContextoSeguridad.exigir();
+        String cedula = sesion.esRol("admin") ? a.cedula() : sesion.identificador();
         int n = jdbc.update("UPDATE gestiona SET FechaHoraCierre = LOCALTIMESTAMP WHERE NumeroReporte = ? AND CedulaFuncionario = ? AND FechaHoraCierre IS NULL",
-                numero, a.cedula());
+                numero, cedula);
         if (n == 0) throw new IllegalArgumentException("No tienes abierta la gestión de la incidencia " + numero + ".");
         return ok("Incidencia " + numero + " cerrada.");
     }
@@ -560,10 +575,10 @@ public class ModuloCAccionesController {
 
     public record CambioClave(String actual, String nueva) { }
 
-    /** REQ-C-01 U · fn_cambiar_clave verifica la actual con bcrypt y exige 8 caracteres en la nueva. */
+    /** REQ-C-01 U · fn_seg_cambiar_clave valida titularidad de sesión + bcrypt + mínimo 8 caracteres. */
     @PostMapping("/usuarios/{idUsuario}/clave")
     public Map<String, Object> cambiarClave(@PathVariable int idUsuario, @RequestBody CambioClave c) {
-        jdbc.queryForList("SELECT fn_cambiar_clave(?, ?, ?)", idUsuario, c.actual(), c.nueva());
+        jdbc.queryForList("SELECT fn_seg_cambiar_clave(?, ?, ?)", idUsuario, c.actual(), c.nueva());
         return ok("Contraseña actualizada.");
     }
 

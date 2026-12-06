@@ -44,10 +44,13 @@ const router = createRouter({
         { path: 'c/bandeja', component: () => import('@/views/c/BandejaView.vue'),
           meta: { roles: ['funcionario'], titulo: 'Bandeja de trabajo', miga: 'Bandeja', buscar: 'Buscar incidencia, hito o tramo' } },
         { path: 'c/vistas', component: () => import('@/views/c/VistasCView.vue'),
-          meta: { roles: ['institucion', 'funcionario'], titulo: 'Vistas del módulo C', miga: 'Reportes / Vistas', buscar: false } },
+          meta: { roles: ['admin', 'institucion', 'funcionario'], titulo: 'Vistas del módulo C', miga: 'Reportes / Vistas', buscar: false } },
+        // ---------------- Seguridad y Auditoría · Aaron Rojas
+        { path: 'auditoria/bitacora', name: 'bitacora', component: () => import('@/views/seguridad/BitacoraView.vue'),
+          meta: { roles: ['admin', 'auditor'], titulo: 'Bitácora de auditoría', miga: 'Seguridad / Bitácora', buscar: false } },
         // ---------------- Reportes de los tres módulos (cada uno declara sus roles en config/reportes.ts)
         { path: 'reportes', component: () => import('@/views/ReportesView.vue'),
-          meta: { titulo: 'Reportes', miga: 'Inicio / Reportes', buscar: 'Buscar reporte' } },
+          meta: { roles: ['visitante', 'comercio', 'guia', 'institucion', 'funcionario', 'admin'], titulo: 'Reportes', miga: 'Inicio / Reportes', buscar: 'Buscar reporte' } },
         { path: 'reportes/:codigo', component: () => import('@/views/ReporteView.vue'), meta: { reporte: true, buscar: false } },
         // ---------------- Pantallas de los módulos A y B, hasta que sus autores las entreguen
         { path: 'pendiente/:clave', component: () => import('@/views/EnConstruccionView.vue'), meta: { titulo: 'En construcción', miga: 'Inicio', buscar: false } },
@@ -68,8 +71,11 @@ router.beforeEach((to) => {
   const usuario = sesion.usuario
   if (!usuario) return { name: 'login' }
   if (to.name === 'inicio' && usuario.tipoActor === 'funcionario') return '/c/bandeja'
+  if (to.name === 'inicio' && (usuario.tipoActor === 'admin' || usuario.tipoActor === 'auditor')) return '/auditoria/bitacora'
   const roles = to.meta.roles as TipoActor[] | undefined
-  if (roles && !roles.includes(usuario.tipoActor)) return '/'
+  if (roles && !roles.includes(usuario.tipoActor)) {
+    return usuario.tipoActor === 'auditor' ? '/auditoria/bitacora' : '/'
+  }
   if (to.meta.reporte) {
     const r = buscarReporte(String(to.params.codigo))
     if (!r || !r.roles.includes(usuario.tipoActor)) return '/reportes'

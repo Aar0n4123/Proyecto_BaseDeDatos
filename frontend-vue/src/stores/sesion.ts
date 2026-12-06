@@ -1,15 +1,25 @@
-// Sesión del usuario conectado · Autoría: Nadibeth Buiz
+// Sesión del usuario conectado · Autoría: Nadibeth Buiz (base) / Aaron Rojas (JWT + roles admin y auditor)
 // Por defecto se guarda en sessionStorage (dura mientras la pestaña esté abierta).
 // Con «Recordarme» se guarda en localStorage y sobrevive a cerrar el navegador.
 import { reactive, computed } from 'vue'
 
-export type TipoActor = 'visitante' | 'guia' | 'comercio' | 'institucion' | 'funcionario'
+export type TipoActor =
+  | 'visitante'
+  | 'guia'
+  | 'comercio'
+  | 'institucion'
+  | 'funcionario'
+  | 'admin'
+  | 'auditor'
 
 export interface Usuario {
   idUsuario: number
   tipoActor: TipoActor
+  rolBd: string
   identificador: string
   nombre: string
+  token: string
+  expiraEn?: number
 }
 
 const CLAVE = 'rutasvenezuela.sesion'
@@ -17,7 +27,16 @@ const CLAVE = 'rutasvenezuela.sesion'
 function leer(): Usuario | null {
   try {
     const t = sessionStorage.getItem(CLAVE) ?? localStorage.getItem(CLAVE)
-    return t ? (JSON.parse(t) as Usuario) : null
+    if (!t) return null
+    const u = JSON.parse(t) as Usuario
+    // Si no tiene token JWT o ya venció (límite 8 h), se descarta la sesión guardada.
+    if (!u.token) return null
+    if (u.expiraEn && Math.floor(Date.now() / 1000) >= u.expiraEn) {
+      sessionStorage.removeItem(CLAVE)
+      localStorage.removeItem(CLAVE)
+      return null
+    }
+    return u
   } catch {
     return null
   }
@@ -32,11 +51,15 @@ export const sesion = {
   conectado: computed(() => estado.usuario !== null),
   /** Recibe la respuesta del backend (columnas en minúscula, como las devuelve PostgreSQL). */
   iniciar(r: Record<string, unknown>, recordar = false) {
+    const tipo = String(r.tipoactor) as TipoActor
     estado.usuario = {
       idUsuario: Number(r.idusuario),
-      tipoActor: String(r.tipoactor) as TipoActor,
+      tipoActor: tipo,
+      rolBd: String(r.rolbd ?? `rol_${tipo}`),
       identificador: String(r.identificador),
       nombre: String(r.nombre),
+      token: String(r.token ?? ''),
+      expiraEn: r.expiraen ? Number(r.expiraen) : undefined,
     }
     try {
       const datos = JSON.stringify(estado.usuario)
@@ -74,4 +97,6 @@ export const NOMBRE_ACTOR: Record<TipoActor, string> = {
   comercio: 'Comercio',
   institucion: 'Institución',
   funcionario: 'Funcionario público',
+  admin: 'Administrador',
+  auditor: 'Auditor de seguridad',
 }
