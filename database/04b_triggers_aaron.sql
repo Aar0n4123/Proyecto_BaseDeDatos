@@ -58,9 +58,12 @@ ALTER TABLE notificacion
 
 
 -- ---------------------------------------------------------------------------
--- PARTE 2 · Funciones y triggers del módulo B
--- Copiados SIN CAMBIOS desde Supabase el 30/11/2026 (pg_get_functiondef y
--- pg_get_triggerdef). Autoría: Aaron Rojas.
+-- PARTE 2 · Funciones y triggers base del módulo B
+-- Versión inicial exportada desde Supabase el 30/11/2026 (pg_get_functiondef y
+-- pg_get_triggerdef). Las correcciones y triggers adicionales posteriores
+-- (RR-B-05, RR-B-08, RR-B-09, RR-B-10, RR-B-11, RR-B-12, RR-B-13, RR-B-14 y
+-- REQ-B-08) se aplican en la PARTE 3 al final de este archivo.
+-- Autoría: Aaron Rojas.
 --
 -- Qué cubre cada uno:
 --   fn_validar_integridad_ruta_completa · RR-B-03 (especialización total) y RR-B-04
@@ -417,3 +420,517 @@ CREATE CONSTRAINT TRIGGER trg_ruta_integridad_tx AFTER INSERT ON public.ruta DEF
 
 DROP TRIGGER IF EXISTS trg_transita_continuidad_vial ON public.transita;
 CREATE TRIGGER trg_transita_continuidad_vial BEFORE INSERT ON public.transita FOR EACH ROW EXECUTE FUNCTION fn_validar_continuidad_transita();
+
+
+-- ============================================================================
+-- PARTE 3 · Correcciones y triggers complementarios del módulo B
+-- Autoría: Aaron Rojas
+--
+-- Se puede ejecutar de forma independiente sobre una base que ya tenga
+-- cargadas las Partes 1 y 2 (y 04c para fn_tipo_actor).
+--
+-- Resumen de cambios incluidos:
+--   1. fn_validar_continuidad_transita (B-1, RR-B-08): acepta compartir
+--      cualquier nodo extremo (inicio o fin) con el tramo anterior.
+--   2. fn_incidencia_pre_insert (B-2 y B-3, RR-B-10 y RR-B-11 a): usa
+--      fn_tipo_actor; fuerza 'activo' para funcionario, 'preliminar' para
+--      visitante/guía, y rechaza comercio/institución.
+--   3. fn_gestionar_prorroga (B-5 y B-6, REQ-B-08 y RE-18): rechaza toda
+--      incidencia que no esté 'activo'; conserva FechaEstimadaResolucion
+--      original en INCIDENCIA y compara contra GREATEST(original, última prórroga).
+--   4. GESTIONA (B-4, RR-B-11 a y RR-B-12 b): valida FechaHoraValidacion >=
+--      FechaHoraDeteccion (BEFORE INSERT/UPDATE) y pasa 'preliminar' a 'activo'
+--      al insertar en GESTIONA (AFTER INSERT).
+--   5. PRORROGA (B-7, REQ-B-08): inmutable (impide UPDATE y DELETE salvo
+--      borrado en cascada cuando la incidencia padre ya no existe).
+--   6. RR-B-05 (triggers diferidos): VIA >= 1 TRAMO, TRAMO >= 1 modo permitido,
+--      PARADA >= 1 tramo en ASOCIADA_A, RUTA_DINAMICA >= 1 preferencia.
+--   7. RR-B-09 (RE-25): en ETAPA, si NumeroOrden = 1 y es hito, su estado y
+--      municipio deben coincidir con el origen de la ruta.
+--   8. RR-B-14 a (RE-23, diferido en PARADA y ASOCIADA_A): una parada 'activa'
+--      debe tener al menos un tramo asociado que no esté en 'cierre total'.
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- 3.1 (B-1 · RR-B-08) Continuidad vial bidireccional en TRANSITA
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_validar_continuidad_transita()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_max_seq        INT;
+    v_via_ant        VARCHAR(20);
+    v_tramo_ant      INT;
+    v_nodo_ini_ant   VARCHAR(20);
+    v_nodo_fin_ant   VARCHAR(20);
+    v_nodo_ini_nuevo VARCHAR(20);
+    v_nodo_fin_nuevo VARCHAR(20);
+BEGIN
+    SELECT COALESCE(MAX(Secuencia), 0) INTO v_max_seq
+    FROM TRANSITA
+    WHERE NombreEstado = NEW.NombreEstado
+      AND NombreMunicipio = NEW.NombreMunicipio
+      AND NombreRuta = NEW.NombreRuta
+      AND NumeroOrden = NEW.NumeroOrden;
+
+    IF NEW.Secuencia <> v_max_seq + 1 THEN
+        RAISE EXCEPTION 'La Secuencia en TRANSITA debe ser consecutiva (% esperado, % recibido).', v_max_seq + 1, NEW.Secuencia;
+    END IF;
+
+    IF v_max_seq > 0 THEN
+        SELECT CodigoVia, NumeroTramo INTO v_via_ant, v_tramo_ant
+        FROM TRANSITA
+        WHERE NombreEstado = NEW.NombreEstado
+          AND NombreMunicipio = NEW.NombreMunicipio
+          AND NombreRuta = NEW.NombreRuta
+          AND NumeroOrden = NEW.NumeroOrden
+          AND Secuencia = v_max_seq;
+
+        SELECT CodigoNodoInicio, CodigoNodoFin INTO v_nodo_ini_ant, v_nodo_fin_ant
+        FROM TRAMO WHERE CodigoVia = v_via_ant AND NumeroTramo = v_tramo_ant;
+
+        SELECT CodigoNodoInicio, CodigoNodoFin INTO v_nodo_ini_nuevo, v_nodo_fin_nuevo
+        FROM TRAMO WHERE CodigoVia = NEW.CodigoVia AND NumeroTramo = NEW.NumeroTramo;
+
+        IF NOT (
+            v_nodo_ini_nuevo IN (v_nodo_ini_ant, v_nodo_fin_ant)
+            OR v_nodo_fin_nuevo IN (v_nodo_ini_ant, v_nodo_fin_ant)
+        ) THEN
+            RAISE EXCEPTION 'RR-B-08: Discontinuidad vial: el tramo anterior (%-#%, nodos %/%) no comparte ningún nodo extremo con el nuevo tramo (%-#%, nodos %/%).',
+                v_via_ant, v_tramo_ant, v_nodo_ini_ant, v_nodo_fin_ant,
+                NEW.CodigoVia, NEW.NumeroTramo, v_nodo_ini_nuevo, v_nodo_fin_nuevo;
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_validar_continuidad_transita() IS 'RR-B-08 (RE-21): secuencia consecutiva y nodo extremo compartido en TRANSITA · Autoría: Aaron Rojas';
+
+-- ---------------------------------------------------------------------------
+-- 3.2 (B-2 y B-3 · RR-B-10 y RR-B-11 a) Control de actor reportante y estatus inicial
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_incidencia_pre_insert()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_tipo VARCHAR;
+BEGIN
+    v_tipo := fn_tipo_actor(NEW.IdUsuarioReporta);
+
+    IF v_tipo = 'funcionario' THEN
+        NEW.Estatus := 'activo';
+    ELSIF v_tipo IN ('visitante', 'guia') THEN
+        NEW.Estatus := 'preliminar';
+    ELSE
+        RAISE EXCEPTION 'RR-B-10: solo un visitante, un guía o un funcionario puede reportar incidencias (el usuario % es %).',
+            NEW.IdUsuarioReporta, COALESCE(v_tipo, 'desconocido');
+    END IF;
+
+    RETURN NEW;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_incidencia_pre_insert() IS 'RR-B-10 y RR-B-11 (a): valida reportante y fuerza estatus inicial · Autoría: Aaron Rojas';
+
+-- ---------------------------------------------------------------------------
+-- 3.3 (B-5 y B-6 · REQ-B-08 y RE-18) Prórrogas solo en activas y sin sobrescribir fecha original
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_gestionar_prorroga()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_fecha_original TIMESTAMP;
+    v_estatus_actual VARCHAR(20);
+    v_max_prorroga   INT;
+    v_max_fecha_pror TIMESTAMP;
+    v_fecha_ref      TIMESTAMP;
+BEGIN
+    SELECT FechaEstimadaResolucion, Estatus
+    INTO v_fecha_original, v_estatus_actual
+    FROM INCIDENCIA
+    WHERE NumeroReporte = NEW.NumeroReporte;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'La incidencia #% no existe.', NEW.NumeroReporte;
+    END IF;
+
+    IF v_estatus_actual <> 'activo' THEN
+        RAISE EXCEPTION 'REQ-B-08: solo se puede registrar una prórroga sobre una incidencia activa (la incidencia #% está «%»).',
+            NEW.NumeroReporte, v_estatus_actual;
+    END IF;
+
+    SELECT COALESCE(MAX(NumeroProrroga), 0), MAX(NuevaFechaResolucion)
+    INTO v_max_prorroga, v_max_fecha_pror
+    FROM PRORROGA
+    WHERE NumeroReporte = NEW.NumeroReporte;
+
+    v_fecha_ref := GREATEST(v_fecha_original, COALESCE(v_max_fecha_pror, v_fecha_original));
+
+    IF NEW.NuevaFechaResolucion <= v_fecha_ref THEN
+        RAISE EXCEPTION 'RE-18: La NuevaFechaResolucion (%) debe ser estrictamente posterior a la fecha vigente (%).',
+            NEW.NuevaFechaResolucion, v_fecha_ref;
+    END IF;
+
+    NEW.NumeroProrroga := v_max_prorroga + 1;
+
+    RETURN NEW;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_gestionar_prorroga() IS 'REQ-B-08 y RE-18: prórroga solo en activas, fechas crecientes sin alterar FechaEstimadaResolucion · Autoría: Aaron Rojas';
+
+-- ---------------------------------------------------------------------------
+-- 3.4 (B-4 · RR-B-11 a y RR-B-12 b) Triggers en GESTIONA
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_gestiona_validar_fecha()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_fecha_deteccion TIMESTAMP;
+BEGIN
+    SELECT FechaHoraDeteccion INTO v_fecha_deteccion
+    FROM INCIDENCIA
+    WHERE NumeroReporte = NEW.NumeroReporte;
+
+    IF FOUND AND NEW.FechaHoraValidacion < v_fecha_deteccion THEN
+        RAISE EXCEPTION 'RR-B-12: la FechaHoraValidacion (%) no puede ser anterior a la FechaHoraDeteccion (%) de la incidencia #%.',
+            NEW.FechaHoraValidacion, v_fecha_deteccion, NEW.NumeroReporte;
+    END IF;
+
+    RETURN NEW;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_gestiona_validar_fecha() IS 'RR-B-12 (b): FechaHoraValidacion >= FechaHoraDeteccion · Autoría: Aaron Rojas';
+
+DROP TRIGGER IF EXISTS trg_gestiona_validar_fecha ON public.gestiona;
+CREATE TRIGGER trg_gestiona_validar_fecha
+    BEFORE INSERT OR UPDATE OF FechaHoraValidacion ON public.gestiona
+    FOR EACH ROW EXECUTE FUNCTION fn_gestiona_validar_fecha();
+
+CREATE OR REPLACE FUNCTION public.fn_gestiona_activar_incidencia()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    UPDATE INCIDENCIA
+    SET Estatus = 'activo'
+    WHERE NumeroReporte = NEW.NumeroReporte
+      AND Estatus = 'preliminar';
+    RETURN NEW;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_gestiona_activar_incidencia() IS 'RR-B-11 (a): al registrar gestión, la incidencia pasa de preliminar a activo · Autoría: Aaron Rojas';
+
+DROP TRIGGER IF EXISTS trg_gestiona_activar_incidencia ON public.gestiona;
+CREATE TRIGGER trg_gestiona_activar_incidencia
+    AFTER INSERT ON public.gestiona
+    FOR EACH ROW EXECUTE FUNCTION fn_gestiona_activar_incidencia();
+
+-- ---------------------------------------------------------------------------
+-- 3.5 (B-7 · REQ-B-08) Inmutabilidad de PRORROGA
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_prorroga_inmutable()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        -- Si la incidencia padre ya no existe (eliminación en cascada), permitir el borrado
+        IF NOT EXISTS (SELECT 1 FROM INCIDENCIA WHERE NumeroReporte = OLD.NumeroReporte) THEN
+            RETURN OLD;
+        END IF;
+        RAISE EXCEPTION 'REQ-B-08: las prórrogas son inmutables y no pueden eliminarse (incidencia #%, prórroga #%).',
+            OLD.NumeroReporte, OLD.NumeroProrroga;
+    END IF;
+
+    RAISE EXCEPTION 'REQ-B-08: las prórrogas son inmutables y no pueden modificarse (incidencia #%, prórroga #%).',
+        OLD.NumeroReporte, OLD.NumeroProrroga;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_prorroga_inmutable() IS 'REQ-B-08: impide UPDATE/DELETE directo en PRORROGA · Autoría: Aaron Rojas';
+
+DROP TRIGGER IF EXISTS trg_prorroga_inmutable ON public.prorroga;
+CREATE TRIGGER trg_prorroga_inmutable
+    BEFORE UPDATE OR DELETE ON public.prorroga
+    FOR EACH ROW EXECUTE FUNCTION fn_prorroga_inmutable();
+
+-- ---------------------------------------------------------------------------
+-- 3.6 (RR-B-05) Participaciones totales diferidas:
+--     VIA >= 1 TRAMO · TRAMO >= 1 modo · PARADA >= 1 tramo · RUTA_DINAMICA >= 1 preferencia
+-- ---------------------------------------------------------------------------
+
+-- (a) Toda VIA tiene al menos un TRAMO
+CREATE OR REPLACE FUNCTION public.fn_rrb05_via_tiene_tramo()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_codigo_via VARCHAR(20);
+BEGIN
+    IF TG_TABLE_NAME = 'via' THEN
+        v_codigo_via := NEW.CodigoVia;
+    ELSE
+        IF TG_OP = 'UPDATE' AND NEW.CodigoVia = OLD.CodigoVia THEN
+            RETURN NULL;
+        END IF;
+        v_codigo_via := OLD.CodigoVia;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM VIA WHERE CodigoVia = v_codigo_via) THEN
+        RETURN NULL;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM TRAMO WHERE CodigoVia = v_codigo_via) THEN
+        RAISE EXCEPTION 'RR-B-05: la vía «%» debe tener al menos un tramo registrado en TRAMO.', v_codigo_via;
+    END IF;
+
+    RETURN NULL;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_rrb05_via_tiene_tramo() IS 'RR-B-05 (a): toda VIA tiene al menos un TRAMO · Autoría: Aaron Rojas';
+
+DROP TRIGGER IF EXISTS trg_rrb05_via_insert ON public.via;
+CREATE CONSTRAINT TRIGGER trg_rrb05_via_insert
+    AFTER INSERT ON public.via
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb05_via_tiene_tramo();
+
+DROP TRIGGER IF EXISTS trg_rrb05_tramo_via_mod ON public.tramo;
+CREATE CONSTRAINT TRIGGER trg_rrb05_tramo_via_mod
+    AFTER DELETE OR UPDATE ON public.tramo
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb05_via_tiene_tramo();
+
+-- (b) Todo TRAMO tiene al menos un modo permitido en TRAMO_MODO_PERMITIDO
+CREATE OR REPLACE FUNCTION public.fn_rrb05_tramo_tiene_modo()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_codigo_via   VARCHAR(20);
+    v_numero_tramo INTEGER;
+BEGIN
+    IF TG_TABLE_NAME = 'tramo' THEN
+        v_codigo_via   := NEW.CodigoVia;
+        v_numero_tramo := NEW.NumeroTramo;
+    ELSE
+        IF TG_OP = 'UPDATE' AND NEW.CodigoVia = OLD.CodigoVia AND NEW.NumeroTramo = OLD.NumeroTramo THEN
+            RETURN NULL;
+        END IF;
+        v_codigo_via   := OLD.CodigoVia;
+        v_numero_tramo := OLD.NumeroTramo;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM TRAMO
+        WHERE CodigoVia = v_codigo_via AND NumeroTramo = v_numero_tramo
+    ) THEN
+        RETURN NULL;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM TRAMO_MODO_PERMITIDO
+        WHERE CodigoVia = v_codigo_via AND NumeroTramo = v_numero_tramo
+    ) THEN
+        RAISE EXCEPTION 'RR-B-05: el tramo %-#% debe tener al menos un modo en TRAMO_MODO_PERMITIDO.',
+            v_codigo_via, v_numero_tramo;
+    END IF;
+
+    RETURN NULL;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_rrb05_tramo_tiene_modo() IS 'RR-B-05 (b): todo TRAMO tiene al menos un modo permitido · Autoría: Aaron Rojas';
+
+DROP TRIGGER IF EXISTS trg_rrb05_tramo_insert ON public.tramo;
+CREATE CONSTRAINT TRIGGER trg_rrb05_tramo_insert
+    AFTER INSERT ON public.tramo
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb05_tramo_tiene_modo();
+
+DROP TRIGGER IF EXISTS trg_rrb05_modo_tramo_mod ON public.tramo_modo_permitido;
+CREATE CONSTRAINT TRIGGER trg_rrb05_modo_tramo_mod
+    AFTER DELETE OR UPDATE ON public.tramo_modo_permitido
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb05_tramo_tiene_modo();
+
+-- (c) Toda PARADA está asociada al menos a un tramo en ASOCIADA_A
+CREATE OR REPLACE FUNCTION public.fn_rrb05_parada_tiene_tramo()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_codigo_parada VARCHAR(20);
+BEGIN
+    IF TG_TABLE_NAME = 'parada' THEN
+        v_codigo_parada := NEW.CodigoParada;
+    ELSE
+        IF TG_OP = 'UPDATE' AND NEW.CodigoParada = OLD.CodigoParada THEN
+            RETURN NULL;
+        END IF;
+        v_codigo_parada := OLD.CodigoParada;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM PARADA WHERE CodigoParada = v_codigo_parada) THEN
+        RETURN NULL;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM ASOCIADA_A WHERE CodigoParada = v_codigo_parada) THEN
+        RAISE EXCEPTION 'RR-B-05: la parada «%» debe estar asociada al menos a un tramo en ASOCIADA_A.', v_codigo_parada;
+    END IF;
+
+    RETURN NULL;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_rrb05_parada_tiene_tramo() IS 'RR-B-05 (c): toda PARADA está asociada al menos a un TRAMO · Autoría: Aaron Rojas';
+
+DROP TRIGGER IF EXISTS trg_rrb05_parada_insert ON public.parada;
+CREATE CONSTRAINT TRIGGER trg_rrb05_parada_insert
+    AFTER INSERT ON public.parada
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb05_parada_tiene_tramo();
+
+DROP TRIGGER IF EXISTS trg_rrb05_asociada_parada_mod ON public.asociada_a;
+CREATE CONSTRAINT TRIGGER trg_rrb05_asociada_parada_mod
+    AFTER DELETE OR UPDATE ON public.asociada_a
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb05_parada_tiene_tramo();
+
+-- (d) Toda RUTA_DINAMICA tiene al menos una preferencia en RUTA_DINAMICA_PREFERENCIA
+CREATE OR REPLACE FUNCTION public.fn_rrb05_rutadinamica_tiene_preferencia()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_estado    VARCHAR(80);
+    v_municipio VARCHAR(80);
+    v_ruta      VARCHAR(120);
+BEGIN
+    IF TG_TABLE_NAME = 'ruta_dinamica' THEN
+        v_estado    := NEW.NombreEstado;
+        v_municipio := NEW.NombreMunicipio;
+        v_ruta      := NEW.NombreRuta;
+    ELSE
+        IF TG_OP = 'UPDATE'
+           AND NEW.NombreEstado = OLD.NombreEstado
+           AND NEW.NombreMunicipio = OLD.NombreMunicipio
+           AND NEW.NombreRuta = OLD.NombreRuta THEN
+            RETURN NULL;
+        END IF;
+        v_estado    := OLD.NombreEstado;
+        v_municipio := OLD.NombreMunicipio;
+        v_ruta      := OLD.NombreRuta;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM RUTA_DINAMICA
+        WHERE NombreEstado = v_estado AND NombreMunicipio = v_municipio AND NombreRuta = v_ruta
+    ) THEN
+        RETURN NULL;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM RUTA_DINAMICA_PREFERENCIA
+        WHERE NombreEstado = v_estado AND NombreMunicipio = v_municipio AND NombreRuta = v_ruta
+    ) THEN
+        RAISE EXCEPTION 'RR-B-05: la ruta dinámica «%» debe especificar al menos una preferencia en RUTA_DINAMICA_PREFERENCIA.', v_ruta;
+    END IF;
+
+    RETURN NULL;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_rrb05_rutadinamica_tiene_preferencia() IS 'RR-B-05 (d): toda RUTA_DINAMICA tiene al menos una preferencia · Autoría: Aaron Rojas';
+
+DROP TRIGGER IF EXISTS trg_rrb05_rutadinamica_insert ON public.ruta_dinamica;
+CREATE CONSTRAINT TRIGGER trg_rrb05_rutadinamica_insert
+    AFTER INSERT ON public.ruta_dinamica
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb05_rutadinamica_tiene_preferencia();
+
+DROP TRIGGER IF EXISTS trg_rrb05_preferencia_mod ON public.ruta_dinamica_preferencia;
+CREATE CONSTRAINT TRIGGER trg_rrb05_preferencia_mod
+    AFTER DELETE OR UPDATE ON public.ruta_dinamica_preferencia
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb05_rutadinamica_tiene_preferencia();
+
+-- ---------------------------------------------------------------------------
+-- 3.7 (RR-B-09 · RE-25) La primera etapa (si es hito) pertenece al origen de la ruta
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_rrb09_origen_ruta()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF NEW.NumeroOrden = 1 AND NEW.NombreHito IS NOT NULL THEN
+        IF NEW.EstadoHito <> NEW.NombreEstado OR NEW.MunicipioHito <> NEW.NombreMunicipio THEN
+            RAISE EXCEPTION 'RR-B-09: la primera etapa de la ruta «%» (origen %, %) no puede ser un hito de %, %.',
+                NEW.NombreRuta, NEW.NombreEstado, NEW.NombreMunicipio, NEW.EstadoHito, NEW.MunicipioHito;
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_rrb09_origen_ruta() IS 'RR-B-09 (RE-25): etapa 1 hito coincide con estado y municipio de origen · Autoría: Aaron Rojas';
+
+DROP TRIGGER IF EXISTS trg_rrb09_etapa_origen ON public.etapa;
+CREATE TRIGGER trg_rrb09_etapa_origen
+    BEFORE INSERT OR UPDATE ON public.etapa
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb09_origen_ruta();
+
+-- ---------------------------------------------------------------------------
+-- 3.8 (RR-B-14 a · RE-23) Parada activa con al menos un tramo sin cierre total
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_rrb14_parada_activa_transitable()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_codigo_parada VARCHAR(20);
+    v_estado_parada VARCHAR(30);
+BEGIN
+    IF TG_TABLE_NAME = 'parada' THEN
+        IF TG_OP = 'UPDATE' AND NEW.EstadoOperativo = OLD.EstadoOperativo THEN
+            RETURN NULL;
+        END IF;
+        v_codigo_parada := NEW.CodigoParada;
+    ELSE
+        v_codigo_parada := OLD.CodigoParada;
+    END IF;
+
+    SELECT EstadoOperativo INTO v_estado_parada
+    FROM PARADA
+    WHERE CodigoParada = v_codigo_parada;
+
+    IF NOT FOUND OR v_estado_parada <> 'activa' THEN
+        RETURN NULL;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM ASOCIADA_A a
+        JOIN TRAMO t ON t.CodigoVia = a.CodigoVia AND t.NumeroTramo = a.NumeroTramo
+        WHERE a.CodigoParada = v_codigo_parada
+          AND t.EstadoOperativo <> 'cierre total'
+    ) THEN
+        RAISE EXCEPTION 'RR-B-14: la parada activa «%» debe tener al menos un tramo asociado que no esté en cierre total.',
+            v_codigo_parada;
+    END IF;
+
+    RETURN NULL;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_rrb14_parada_activa_transitable() IS 'RR-B-14 (a) (RE-23): parada activa con al menos un tramo sin cierre total · Autoría: Aaron Rojas';
+
+DROP TRIGGER IF EXISTS trg_rrb14_parada ON public.parada;
+CREATE CONSTRAINT TRIGGER trg_rrb14_parada
+    AFTER INSERT OR UPDATE ON public.parada
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb14_parada_activa_transitable();
+
+DROP TRIGGER IF EXISTS trg_rrb14_asociada_a ON public.asociada_a;
+CREATE CONSTRAINT TRIGGER trg_rrb14_asociada_a
+    AFTER DELETE OR UPDATE ON public.asociada_a
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION fn_rrb14_parada_activa_transitable();

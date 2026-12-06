@@ -18,3 +18,7 @@ application.properties
 *.iml
 .DS_Store
 Thumbs.db
+
+# Contexto y planificación local de IA
+GEMINI.md
+PLAN.md
