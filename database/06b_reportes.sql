@@ -23,9 +23,284 @@
 
 -- ############################################################################
 -- SECCIÓN B · Módulo B · Autoría: Aaron Rojas
--- Pendiente: REP-B-01 (incidencias y tiempos de resolución), REP-B-02 (tramos con
--- más cierres), REP-B-03 (estado de paradas y transbordos), REP-B-04 (demanda de rutas).
+-- Contenido:
+--   REP-B-01 · v_rep_b01_incidencias_region    (M-47) · Incidencias y tiempos de resolución por región
+--   REP-B-02 · v_rep_b02_transitabilidad_tramos (M-48) · Tramos con mayor frecuencia y duración de cierres
+--   REP-B-03 · v_rep_b03_estado_paradas        (M-49) · Estado operacional de paradas y transbordos
+--   REP-B-04 · v_rep_b04_demanda_rutas         (M-50) · Demanda y uso de rutas por categoría y dificultad
 -- ############################################################################
+
+-- ---------------------------------------------------------------------------
+-- REP-B-01 · Monitoreo de incidencias y tiempos de resolución por región (M-47)
+-- Reglas de derivación territorial:
+--   · Si afecta HITO: región = (EstadoHito, MunicipioHito, ParroquiaHito).
+--   · Si afecta TRAMO: región = municipios distintos de las rutas que lo transitan
+--     (tramo ← transita ← ruta), con Parroquia = NULL. Si lo transitan rutas de
+--     varios municipios, la incidencia cuenta una vez en cada municipio.
+--   · Si ninguna ruta transita el tramo: Estado = 'Sin región', Municipio = 'Sin región'.
+-- Criterios de tiempo promedio de resolución (solo incidencias resueltas):
+--   · TiempoPromedioValidacionACierreHoras = AVG(FechaHoraCierre - FechaHoraValidacion).
+--   · TiempoPromedioDeteccionACierreHoras  = AVG(FechaHoraCierre - FechaHoraDeteccion).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_rep_b01_incidencias_region AS
+WITH incidencias_con_region AS (
+    SELECT i.NumeroReporte,
+           i.EstadoHito    AS Estado,
+           i.MunicipioHito AS Municipio,
+           i.ParroquiaHito AS Parroquia,
+           'hito'::TEXT    AS TipoObjeto
+      FROM incidencia i
+     WHERE i.NombreHito IS NOT NULL
+    UNION ALL
+    SELECT i.NumeroReporte,
+           COALESCE(rt.NombreEstado,    'Sin región')::VARCHAR(80) AS Estado,
+           COALESCE(rt.NombreMunicipio, 'Sin región')::VARCHAR(80) AS Municipio,
+           NULL::VARCHAR(80)                                       AS Parroquia,
+           'tramo'::TEXT                                           AS TipoObjeto
+      FROM incidencia i
+      LEFT JOIN LATERAL (
+          SELECT DISTINCT tr.NombreEstado, tr.NombreMunicipio
+            FROM transita tr
+           WHERE (tr.CodigoVia, tr.NumeroTramo) = (i.CodigoVia, i.NumeroTramo)
+      ) rt ON TRUE
+     WHERE i.CodigoVia IS NOT NULL
+)
+SELECT r.Estado,
+       r.Municipio,
+       r.Parroquia,
+       to_char(date_trunc('month', d.FechaHoraDeteccion), 'YYYY-MM') AS Periodo,
+       r.TipoObjeto,
+       d.Estatus,
+       COUNT(*)                                                 AS TotalIncidencias,
+       COUNT(*) FILTER (WHERE d.Severidad = 'crítico')          AS Criticas,
+       COUNT(*) FILTER (WHERE d.Severidad = 'medio')            AS Medias,
+       COUNT(*) FILTER (WHERE d.Severidad = 'bajo')             AS Bajas,
+       COALESCE(SUM(d.CantidadProrrogas), 0)::BIGINT            AS TotalProrrogas,
+       COUNT(*) FILTER (WHERE d.CantidadProrrogas > 0)          AS IncidenciasConProrroga,
+       ROUND((AVG(EXTRACT(EPOCH FROM (d.FechaHoraCierre - d.FechaHoraValidacion)) / 3600.0)
+              FILTER (WHERE d.FechaHoraCierre IS NOT NULL))::NUMERIC, 2) AS TiempoPromedioValidacionACierreHoras,
+       ROUND((AVG(EXTRACT(EPOCH FROM (d.FechaHoraCierre - d.FechaHoraDeteccion)) / 3600.0)
+              FILTER (WHERE d.FechaHoraCierre IS NOT NULL))::NUMERIC, 2) AS TiempoPromedioDeteccionACierreHoras
+  FROM incidencias_con_region r
+  JOIN v_incidencia_detalle d ON d.NumeroReporte = r.NumeroReporte
+ GROUP BY 1, 2, 3, 4, 5, 6
+ ORDER BY r.Estado, r.Municipio, Periodo DESC, r.TipoObjeto, d.Estatus;
+COMMENT ON VIEW v_rep_b01_incidencias_region
+    IS 'REP-B-01 · Monitoreo de incidencias y tiempos de resolución por región · Autoría: Aaron Rojas';
+
+-- ---------------------------------------------------------------------------
+-- REP-B-02 · Transitabilidad y tramos con mayor frecuencia de cierre (M-48)
+-- Regla de duración acumulada de cierres (solo incidencias validadas en GESTIONA):
+--   · Resueltas: (FechaHoraCierre - FechaHoraValidacion).
+--   · Activas:   (LOCALTIMESTAMP - FechaHoraValidacion).
+-- Se acota con GREATEST(INTERVAL '0', ...) para evitar valores negativos.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_rep_b02_transitabilidad_tramos AS
+SELECT t.CodigoVia,
+       t.NombreVia,
+       t.TipoVia,
+       t.NumeroTramo,
+       t.Longitud,
+       t.Desnivel,
+       t.Trazado,
+       t.CondicionTerreno,
+       t.EstadoOperativo,
+       t.ModosPermitidos,
+       inc.IncidenciasHistoricas,
+       inc.IncidenciasValidadas,
+       inc.IncidenciasPreliminares,
+       inc.IncidenciasActivas,
+       inc.IncidenciasResueltas,
+       inc.IncidenciasCriticas,
+       inc.DuracionAcumuladaCierresHoras,
+       ROUND((inc.DuracionAcumuladaCierresHoras / 24.0)::NUMERIC, 2) AS DuracionAcumuladaCierresDias,
+       rut.CantidadRutasAfectadas,
+       rut.EstadosAfectados,
+       rut.RutasAfectadas
+  FROM v_tramo_con_desnivel t
+  LEFT JOIN LATERAL (
+      SELECT COUNT(*)                                                AS IncidenciasHistoricas,
+             COUNT(*) FILTER (WHERE g.FechaHoraValidacion IS NOT NULL) AS IncidenciasValidadas,
+             COUNT(*) FILTER (WHERE i.Estatus = 'preliminar')        AS IncidenciasPreliminares,
+             COUNT(*) FILTER (WHERE i.Estatus = 'activo')            AS IncidenciasActivas,
+             COUNT(*) FILTER (WHERE i.Estatus = 'resuelto')          AS IncidenciasResueltas,
+             COUNT(*) FILTER (WHERE i.Severidad = 'crítico')         AS IncidenciasCriticas,
+             ROUND((COALESCE(SUM(
+                 EXTRACT(EPOCH FROM GREATEST(
+                     INTERVAL '0',
+                     CASE
+                         WHEN g.FechaHoraCierre IS NOT NULL THEN g.FechaHoraCierre - g.FechaHoraValidacion
+                         ELSE LOCALTIMESTAMP - g.FechaHoraValidacion
+                     END
+                 )) / 3600.0
+             ) FILTER (WHERE g.FechaHoraValidacion IS NOT NULL), 0))::NUMERIC, 2) AS DuracionAcumuladaCierresHoras
+        FROM incidencia i
+        LEFT JOIN gestiona g ON g.NumeroReporte = i.NumeroReporte
+       WHERE (i.CodigoVia, i.NumeroTramo) = (t.CodigoVia, t.NumeroTramo)
+  ) inc ON TRUE
+  LEFT JOIN LATERAL (
+      SELECT COUNT(DISTINCT tr.NombreEstado || '|' || tr.NombreMunicipio || '|' || tr.NombreRuta) AS CantidadRutasAfectadas,
+             string_agg(DISTINCT tr.NombreEstado, ', ' ORDER BY tr.NombreEstado)                   AS EstadosAfectados,
+             string_agg(DISTINCT tr.NombreRuta,   '; ' ORDER BY tr.NombreRuta)                     AS RutasAfectadas
+        FROM transita tr
+       WHERE (tr.CodigoVia, tr.NumeroTramo) = (t.CodigoVia, t.NumeroTramo)
+  ) rut ON TRUE
+ ORDER BY inc.IncidenciasHistoricas DESC,
+          inc.DuracionAcumuladaCierresHoras DESC,
+          t.CodigoVia,
+          t.NumeroTramo;
+COMMENT ON VIEW v_rep_b02_transitabilidad_tramos
+    IS 'REP-B-02 · Transitabilidad y tramos con mayor frecuencia y duración de cierres · Autoría: Aaron Rojas';
+
+-- ---------------------------------------------------------------------------
+-- REP-B-03 · Estado operacional de paradas y transbordos (M-49)
+-- Muestra paradas fuera de servicio, en mantenimiento, con DisponibleTransbordo = FALSE
+-- (por cierre total en tramo adyacente) o con vías adyacentes con cierre parcial
+-- o incidencias activas, incluyendo modalidad, accesibilidad, equipamiento y tramos afectados.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_rep_b03_estado_paradas AS
+WITH rutas_por_parada AS (
+    SELECT rp.CodigoParada,
+           COUNT(DISTINCT rp.ClaveRuta)                                    AS CantidadRutasVinculadas,
+           string_agg(DISTINCT rp.NombreEstado, ', ' ORDER BY rp.NombreEstado) AS EstadosVinculados,
+           string_agg(DISTINCT rp.NombreRuta,   '; ' ORDER BY rp.NombreRuta)   AS RutasVinculadas
+      FROM (
+          SELECT e.CodigoParada,
+                 e.NombreEstado,
+                 e.NombreRuta,
+                 e.NombreEstado || '|' || e.NombreMunicipio || '|' || e.NombreRuta AS ClaveRuta
+            FROM etapa e
+           WHERE e.CodigoParada IS NOT NULL
+          UNION
+          SELECT a.CodigoParada,
+                 tr.NombreEstado,
+                 tr.NombreRuta,
+                 tr.NombreEstado || '|' || tr.NombreMunicipio || '|' || tr.NombreRuta AS ClaveRuta
+            FROM asociada_a a
+            JOIN transita tr ON (tr.CodigoVia, tr.NumeroTramo) = (a.CodigoVia, a.NumeroTramo)
+      ) rp
+     GROUP BY rp.CodigoParada
+)
+SELECT p.CodigoParada,
+       p.Nombre,
+       p.Modalidad,
+       p.TarifaBasica,
+       p.NivelAccesibilidad,
+       p.EstadoOperativo,
+       p.DisponibleTransbordo,
+       CASE
+           WHEN p.EstadoOperativo <> 'activa' THEN 'parada ' || p.EstadoOperativo
+           WHEN NOT p.DisponibleTransbordo    THEN 'tramo adyacente con cierre total'
+           WHEN p.TramosCierreParcial > 0 OR p.TramosConIncidenciaActiva > 0
+                                              THEN 'vía adyacente con cierre parcial o incidencia activa'
+           ELSE 'operativa'
+       END AS MotivoAfectacion,
+       COALESCE(NULLIF(concat_ws(', ',
+           CASE WHEN p.Techo           THEN 'Techo'           END,
+           CASE WHEN p.Iluminacion     THEN 'Iluminación'     END,
+           CASE WHEN p.Taquilla        THEN 'Taquilla'        END,
+           CASE WHEN p.Vigilancia      THEN 'Vigilancia'      END,
+           CASE WHEN p.Estacionamiento THEN 'Estacionamiento' END,
+           CASE WHEN p.Bicicletero     THEN 'Bicicletero'     END
+       ), ''), 'Sin equipamiento') AS Equipamiento,
+       p.TotalTramosAsociados,
+       p.TramosHabilitados,
+       p.TramosCierreParcial,
+       p.TramosCierreTotal,
+       p.TramosConIncidenciaActiva,
+       tr.TramosAfectados,
+       tr.TodosTramosAsociados,
+       COALESCE(rp.CantidadRutasVinculadas, 0)::BIGINT AS CantidadRutasVinculadas,
+       rp.EstadosVinculados,
+       rp.RutasVinculadas
+  FROM v_parada_estado p
+  LEFT JOIN rutas_por_parada rp ON rp.CodigoParada = p.CodigoParada
+  LEFT JOIN LATERAL (
+      SELECT string_agg(
+                 v.Nombre || ' (T' || t.NumeroTramo || ': ' || t.EstadoOperativo || ')',
+                 '; ' ORDER BY a.CodigoVia, a.NumeroTramo
+             ) FILTER (WHERE t.EstadoOperativo <> 'habilitado' OR EXISTS (
+                 SELECT 1
+                   FROM incidencia i
+                  WHERE (i.CodigoVia, i.NumeroTramo) = (t.CodigoVia, t.NumeroTramo)
+                    AND i.Estatus = 'activo'
+             )) AS TramosAfectados,
+             string_agg(
+                 v.Nombre || ' (T' || t.NumeroTramo || ': ' || t.EstadoOperativo || ')',
+                 '; ' ORDER BY a.CodigoVia, a.NumeroTramo
+             ) AS TodosTramosAsociados
+        FROM asociada_a a
+        JOIN tramo t ON (t.CodigoVia, t.NumeroTramo) = (a.CodigoVia, a.NumeroTramo)
+        JOIN via v   ON v.CodigoVia = t.CodigoVia
+       WHERE a.CodigoParada = p.CodigoParada
+  ) tr ON TRUE
+ WHERE p.EstadoOperativo <> 'activa'
+    OR NOT p.DisponibleTransbordo
+    OR p.TramosCierreParcial > 0
+    OR p.TramosConIncidenciaActiva > 0
+ ORDER BY p.DisponibleTransbordo ASC,
+          (p.EstadoOperativo = 'fuera de servicio') DESC,
+          (p.EstadoOperativo = 'en mantenimiento') DESC,
+          p.CodigoParada;
+COMMENT ON VIEW v_rep_b03_estado_paradas
+    IS 'REP-B-03 · Estado operacional de paradas, transbordos y tramos adyacentes afectados · Autoría: Aaron Rojas';
+
+-- ---------------------------------------------------------------------------
+-- REP-B-04 · Demanda y uso de rutas por categoría y dificultad (M-50)
+-- Una fila por (ruta, categoría) para permitir filtrado y agrupación directa por
+-- categoría, estado, municipio, tipo de ruta y nivel de dificultad.
+-- Combina v_ruta_resumen con recorridos (completados/totales) y evaluaciones.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_rep_b04_demanda_rutas AS
+SELECT r.NombreEstado     AS Estado,
+       r.NombreMunicipio  AS Municipio,
+       cr.NombreCategoria AS Categoria,
+       r.NombreRuta,
+       r.TipoRuta,
+       r.NivelDificultad,
+       r.MejorHorarioInicio,
+       r.DuracionEstimada,
+       r.DistanciaTotalMetros,
+       r.CostoBaseParadas,
+       r.TotalEtapas,
+       r.TotalHitos,
+       r.TotalParadas,
+       rec.RecorridosTotales,
+       rec.RecorridosCompletados,
+       rec.RecorridosEnCurso,
+       rec.RecorridosAbandonados,
+       ROUND(100.0 * rec.RecorridosCompletados / NULLIF(rec.RecorridosTotales, 0), 1) AS PorcentajeFinalizacion,
+       ev.TotalEvaluaciones,
+       ev.CalificacionPromedio,
+       ev.SeguridadPromedio
+  FROM v_ruta_resumen r
+  JOIN clasifica_ruta cr
+    ON (cr.EstadoRuta, cr.MunicipioRuta, cr.NombreRuta)
+     = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+  LEFT JOIN LATERAL (
+      SELECT COUNT(*)                                            AS RecorridosTotales,
+             COUNT(*) FILTER (WHERE rc.Estatus = 'completado')   AS RecorridosCompletados,
+             COUNT(*) FILTER (WHERE rc.Estatus = 'en curso')     AS RecorridosEnCurso,
+             COUNT(*) FILTER (WHERE rc.Estatus = 'abandonado')   AS RecorridosAbandonados
+        FROM recorrido rc
+       WHERE (rc.EstadoRuta, rc.MunicipioRuta, rc.NombreRuta)
+           = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+  ) rec ON TRUE
+  LEFT JOIN LATERAL (
+      SELECT COUNT(*)                       AS TotalEvaluaciones,
+             ROUND(AVG(e.Calificacion), 2)    AS CalificacionPromedio,
+             ROUND(AVG(e.IndiceSeguridad), 2) AS SeguridadPromedio
+        FROM evaluacion e
+       WHERE (e.EstadoRuta, e.MunicipioRuta, e.NombreRuta)
+           = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+  ) ev ON TRUE
+ ORDER BY rec.RecorridosCompletados DESC,
+          ev.CalificacionPromedio DESC NULLS LAST,
+          r.NombreEstado,
+          r.NombreRuta,
+          cr.NombreCategoria;
+COMMENT ON VIEW v_rep_b04_demanda_rutas
+    IS 'REP-B-04 · Demanda, finalización y valoración de rutas por categoría y dificultad · Autoría: Aaron Rojas';
 
 
 -- ############################################################################
