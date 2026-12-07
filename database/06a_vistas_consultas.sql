@@ -15,10 +15,357 @@
 
 -- ############################################################################
 -- SECCIÓN A · Módulo A · Autoría: Stephany Trias
--- Pendiente: CON-01 (ficha integral del hito), CON-04 (valoraciones de una ruta),
--- CON-05 (recursos RA cercanos), VA-A-02/03/04 y la vista de evaluaciones con
--- RecorridoVerificado (RR-A-09).
--- ############################################################################
+-- ---------------------------------------------------------------------------
+-- A.1 v_evaluacion_verificada · Vista de evaluaciones con RecorridoVerificado (RR-A-09, D-10)
+-- Calcula el atributo derivado RecorridoVerificado: TRUE si el visitante completó la ruta
+-- o registró una visita al hito en fecha anterior o igual a la emisión de la reseña.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_evaluacion_verificada AS
+SELECT e.CodigoEvaluacion,
+       e.Calificacion,
+       e.IndiceSeguridad,
+       e.FechaEmision,
+       e.Opinion,
+       e.TipoDocumento,
+       e.NumeroDocumento,
+       v.Nombres || ' ' || v.Apellidos AS NombreVisitante,
+       CASE WHEN e.NombreRuta IS NOT NULL THEN 'ruta'::TEXT ELSE 'hito'::TEXT END AS TipoEvaluado,
+       COALESCE(e.NombreRuta, e.NombreHito)::TEXT AS ObjetoEvaluado,
+       e.EstadoRuta,
+       e.MunicipioRuta,
+       e.NombreRuta,
+       e.EstadoHito,
+       e.MunicipioHito,
+       e.ParroquiaHito,
+       e.NombreHito,
+       CASE
+           WHEN e.NombreRuta IS NOT NULL THEN EXISTS (
+               SELECT 1 FROM recorrido r
+                WHERE r.TipoDocumento = e.TipoDocumento
+                  AND r.NumeroDocumento = e.NumeroDocumento
+                  AND r.EstadoRuta = e.EstadoRuta
+                  AND r.MunicipioRuta = e.MunicipioRuta
+                  AND r.NombreRuta = e.NombreRuta
+                  AND r.Estatus = 'completado'
+                  AND r.FechaHoraFin::date <= e.FechaEmision
+           )
+           ELSE EXISTS (
+               SELECT 1 FROM visita w
+                WHERE w.TipoDocumento = e.TipoDocumento
+                  AND w.NumeroDocumento = e.NumeroDocumento
+                  AND w.EstadoHito = e.EstadoHito
+                  AND w.MunicipioHito = e.MunicipioHito
+                  AND w.ParroquiaHito = e.ParroquiaHito
+                  AND w.NombreHito = e.NombreHito
+                  AND w.FechaHora::date <= e.FechaEmision
+           )
+       END AS RecorridoVerificado
+  FROM evaluacion e
+  JOIN visitante v ON (v.TipoDocumento, v.NumeroDocumento) = (e.TipoDocumento, e.NumeroDocumento);
+COMMENT ON VIEW v_evaluacion_verificada
+    IS 'RR-A-09 / D-10 · Evaluaciones con atributo derivado RecorridoVerificado · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- A.2 CON-01 · Ficha integral de un hito y rutas (fijas o dinámicas) que lo incluyen
+-- Devuelve datos espaciales, estado operativo, categorías, horarios, eventos activos
+-- y las rutas donde el hito aparece como etapa.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_con01_ficha_hito(
+    p_estado    TEXT,
+    p_municipio TEXT,
+    p_parroquia TEXT,
+    p_hito      TEXT
+)
+RETURNS TABLE (
+    NombreEstado         TEXT,
+    NombreMunicipio      TEXT,
+    NombreParroquia      TEXT,
+    NombreHito           TEXT,
+    Descripcion          TEXT,
+    EstadoOperativo      TEXT,
+    LibreAcceso          BOOLEAN,
+    Latitud              NUMERIC,
+    Longitud             NUMERIC,
+    Elevacion            NUMERIC,
+    AlturaEnEstructura   NUMERIC,
+    Categorias           TEXT,
+    HorariosVisita       TEXT,
+    EventosProgramados   TEXT,
+    CantidadAnclajesRA   BIGINT,
+    RutasIncluidas       TEXT
+)
+LANGUAGE sql STABLE AS $$
+    SELECT h.NombreEstado::TEXT,
+           h.NombreMunicipio::TEXT,
+           h.NombreParroquia::TEXT,
+           h.NombreHito::TEXT,
+           h.Descripcion,
+           h.EstadoOperativo::TEXT,
+           h.LibreAcceso,
+           h.Latitud,
+           h.Longitud,
+           h.Elevacion,
+           h.AlturaEnEstructura,
+           (SELECT string_agg(ch.NombreCategoria, ', ' ORDER BY ch.NombreCategoria)
+              FROM clasifica_hito ch
+             WHERE (ch.EstadoHito, ch.MunicipioHito, ch.ParroquiaHito, ch.NombreHito)
+                 = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS Categorias,
+           CASE
+               WHEN h.LibreAcceso THEN 'Libre acceso (24 horas)'::TEXT
+               ELSE (SELECT string_agg(hv.DiaSemana || ' ' || to_char(hv.HoraApertura, 'HH24:MI') || '-' || to_char(hv.HoraCierre, 'HH24:MI'), '; '
+                            ORDER BY CASE hv.DiaSemana
+                                WHEN 'lunes' THEN 1 WHEN 'martes' THEN 2 WHEN 'miércoles' THEN 3
+                                WHEN 'jueves' THEN 4 WHEN 'viernes' THEN 5 WHEN 'sábado' THEN 6 ELSE 7 END)
+                       FROM hito_horario_visita hv
+                      WHERE (hv.NombreEstado, hv.NombreMunicipio, hv.NombreParroquia, hv.NombreHito)
+                          = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito))
+           END AS HorariosVisita,
+           (SELECT string_agg(ev.Nombre || ' (' || to_char(ev.FechaHoraInicio, 'DD/MM/YYYY') || ')', '; ' ORDER BY ev.FechaHoraInicio)
+              FROM se_celebra_en sc
+              JOIN evento ev ON ev.CodigoEvento = sc.CodigoEvento
+             WHERE (sc.EstadoHito, sc.MunicipioHito, sc.ParroquiaHito, sc.NombreHito)
+                 = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS EventosProgramados,
+           (SELECT COUNT(*)
+              FROM anclaje_ra a
+             WHERE (a.NombreEstado, a.NombreMunicipio, a.NombreParroquia, a.NombreHito)
+                 = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS CantidadAnclajesRA,
+           (SELECT string_agg(DISTINCT r.NombreRuta || ' [' ||
+                       CASE WHEN rf.NombreRuta IS NOT NULL THEN 'fija' ELSE 'dinámica' END ||
+                       ', etapa ' || e.NumeroOrden || ']', '; ' ORDER BY r.NombreRuta || ' [' ||
+                       CASE WHEN rf.NombreRuta IS NOT NULL THEN 'fija' ELSE 'dinámica' END ||
+                       ', etapa ' || e.NumeroOrden || ']')
+              FROM etapa e
+              JOIN ruta r ON (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+                           = (e.NombreEstado, e.NombreMunicipio, e.NombreRuta)
+              LEFT JOIN ruta_fija rf ON (rf.NombreEstado, rf.NombreMunicipio, rf.NombreRuta)
+                                      = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+             WHERE (e.EstadoHito, e.MunicipioHito, e.ParroquiaHito, e.NombreHito)
+                 = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS RutasIncluidas
+      FROM hito h
+     WHERE LOWER(h.NombreEstado)    = LOWER(p_estado)
+       AND LOWER(h.NombreMunicipio) = LOWER(p_municipio)
+       AND LOWER(h.NombreParroquia) = LOWER(p_parroquia)
+       AND LOWER(h.NombreHito)      = LOWER(p_hito);
+$$;
+COMMENT ON FUNCTION fn_con01_ficha_hito(TEXT, TEXT, TEXT, TEXT)
+    IS 'CON-01 · Ficha integral de un hito y rutas fijas/dinámicas que lo incluyen · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- A.3 CON-04 · Valoraciones, seguridad y comentarios de visitantes sobre una ruta
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_con04_valoraciones_ruta(
+    p_estado    TEXT,
+    p_municipio TEXT,
+    p_ruta      TEXT
+)
+RETURNS TABLE (
+    CodigoEvaluacion    INTEGER,
+    FechaEmision        DATE,
+    Visitante           TEXT,
+    PaisOrigen          TEXT,
+    Calificacion        SMALLINT,
+    IndiceSeguridad     SMALLINT,
+    Opinion             TEXT,
+    RecorridoVerificado BOOLEAN,
+    PromedioRuta        NUMERIC,
+    SeguridadRuta       NUMERIC
+)
+LANGUAGE sql STABLE AS $$
+    SELECT ev.CodigoEvaluacion,
+           ev.FechaEmision,
+           ev.NombreVisitante::TEXT AS Visitante,
+           v.PaisOrigen::TEXT,
+           ev.Calificacion,
+           ev.IndiceSeguridad,
+           ev.Opinion,
+           ev.RecorridoVerificado,
+           ROUND(AVG(ev.Calificacion) OVER (), 2)    AS PromedioRuta,
+           ROUND(AVG(ev.IndiceSeguridad) OVER (), 2) AS SeguridadRuta
+      FROM v_evaluacion_verificada ev
+      JOIN visitante v ON (v.TipoDocumento, v.NumeroDocumento) = (ev.TipoDocumento, ev.NumeroDocumento)
+     WHERE LOWER(ev.EstadoRuta)    = LOWER(p_estado)
+       AND LOWER(ev.MunicipioRuta) = LOWER(p_municipio)
+       AND LOWER(ev.NombreRuta)    = LOWER(p_ruta)
+     ORDER BY ev.FechaEmision DESC, ev.CodigoEvaluacion DESC;
+$$;
+COMMENT ON FUNCTION fn_con04_valoraciones_ruta(TEXT, TEXT, TEXT)
+    IS 'CON-04 · Valoraciones, índice de seguridad y comentarios sobre una ruta · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- A.4 CON-05 · Recursos y modelos 3D de realidad aumentada cercanos a una ubicación
+-- Calcula la distancia horizontal (Haversine) y la diferencia de elevación/altitud
+-- respecto a la posición del dispositivo móvil, filtrando los que estén dentro de
+-- su RadioActivacion (o el radio de búsqueda indicado).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_con05_recursos_ra_cercanos(
+    p_latitud   DOUBLE PRECISION,
+    p_longitud  DOUBLE PRECISION,
+    p_elevacion NUMERIC DEFAULT 0,
+    p_radio_m   NUMERIC DEFAULT 200
+)
+RETURNS TABLE (
+    NombreHito            TEXT,
+    EstadoOperativoHito   TEXT,
+    NumeroAnclaje         INTEGER,
+    IdRecurso3D           TEXT,
+    DistanciaHorizontalM  NUMERIC,
+    DiferenciaAltitudM    NUMERIC,
+    RadioActivacionM      NUMERIC,
+    Escala                NUMERIC,
+    Azimut                NUMERIC,
+    Inclinacion           NUMERIC,
+    Rotacion              NUMERIC,
+    DentroDeActivacion    BOOLEAN
+)
+LANGUAGE sql STABLE AS $$
+    SELECT a.NombreHito::TEXT,
+           h.EstadoOperativo::TEXT AS EstadoOperativoHito,
+           a.NumeroAnclaje,
+           a.IdRecurso3D::TEXT,
+           fn_distancia_haversine_m(p_latitud, p_longitud, a.Latitud::DOUBLE PRECISION, a.Longitud::DOUBLE PRECISION) AS DistanciaHorizontalM,
+           ABS((h.Elevacion + a.AltitudSuelo) - COALESCE(p_elevacion, 0)) AS DiferenciaAltitudM,
+           a.RadioActivacion AS RadioActivacionM,
+           a.Escala,
+           a.Azimut,
+           a.Inclinacion,
+           a.Rotacion,
+           (fn_distancia_haversine_m(p_latitud, p_longitud, a.Latitud::DOUBLE PRECISION, a.Longitud::DOUBLE PRECISION) <= a.RadioActivacion) AS DentroDeActivacion
+      FROM anclaje_ra a
+      JOIN hito h ON (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)
+                   = (a.NombreEstado, a.NombreMunicipio, a.NombreParroquia, a.NombreHito)
+     WHERE fn_distancia_haversine_m(p_latitud, p_longitud, a.Latitud::DOUBLE PRECISION, a.Longitud::DOUBLE PRECISION) <= COALESCE(p_radio_m, 200)
+     ORDER BY DistanciaHorizontalM ASC, a.NumeroAnclaje ASC;
+$$;
+COMMENT ON FUNCTION fn_con05_recursos_ra_cercanos(DOUBLE PRECISION, DOUBLE PRECISION, NUMERIC, NUMERIC)
+    IS 'CON-05 · Recursos 3D de realidad aumentada cercanos a latitud, longitud y elevación · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- A.5 VA-A-02 · Consulta de agenda cultural y eventos próximos por territorio
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_vaa02_eventos_territorio(
+    p_estado    TEXT DEFAULT NULL,
+    p_municipio TEXT DEFAULT NULL
+)
+RETURNS TABLE (
+    CodigoEvento    TEXT,
+    NombreEvento    TEXT,
+    Descripcion     TEXT,
+    FechaHoraInicio TIMESTAMP,
+    FechaHoraFin    TIMESTAMP,
+    SedesHitos      TEXT,
+    Municipios      TEXT,
+    Estados         TEXT
+)
+LANGUAGE sql STABLE AS $$
+    SELECT ev.CodigoEvento::TEXT,
+           ev.Nombre::TEXT AS NombreEvento,
+           ev.Descripcion,
+           ev.FechaHoraInicio,
+           ev.FechaHoraFin,
+           string_agg(DISTINCT sc.NombreHito || ' (' || sc.ParroquiaHito || ')', '; ' ORDER BY sc.NombreHito || ' (' || sc.ParroquiaHito || ')') AS SedesHitos,
+           string_agg(DISTINCT sc.MunicipioHito, ', ' ORDER BY sc.MunicipioHito) AS Municipios,
+           string_agg(DISTINCT sc.EstadoHito, ', ' ORDER BY sc.EstadoHito) AS Estados
+      FROM evento ev
+      JOIN se_celebra_en sc ON sc.CodigoEvento = ev.CodigoEvento
+     WHERE (p_estado IS NULL OR LOWER(sc.EstadoHito) = LOWER(p_estado))
+       AND (p_municipio IS NULL OR LOWER(sc.MunicipioHito) = LOWER(p_municipio))
+     GROUP BY ev.CodigoEvento, ev.Nombre, ev.Descripcion, ev.FechaHoraInicio, ev.FechaHoraFin
+     ORDER BY ev.FechaHoraInicio ASC;
+$$;
+COMMENT ON FUNCTION fn_vaa02_eventos_territorio(TEXT, TEXT)
+    IS 'VA-A-02 · Cartelera de eventos culturales por estado o municipio · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- A.6 VA-A-03 · Hitos disponibles por categoría y condición de libre acceso
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_vaa03_buscar_hitos_disponibles(
+    p_categoria    TEXT DEFAULT NULL,
+    p_estado       TEXT DEFAULT NULL,
+    p_libre_acceso BOOLEAN DEFAULT NULL
+)
+RETURNS TABLE (
+    NombreEstado    TEXT,
+    NombreMunicipio TEXT,
+    NombreParroquia TEXT,
+    NombreHito      TEXT,
+    Categorias      TEXT,
+    LibreAcceso     BOOLEAN,
+    Latitud         NUMERIC,
+    Longitud        NUMERIC,
+    Elevacion       NUMERIC
+)
+LANGUAGE sql STABLE AS $$
+    SELECT h.NombreEstado::TEXT,
+           h.NombreMunicipio::TEXT,
+           h.NombreParroquia::TEXT,
+           h.NombreHito::TEXT,
+           string_agg(ch.NombreCategoria, ', ' ORDER BY ch.NombreCategoria) AS Categorias,
+           h.LibreAcceso,
+           h.Latitud,
+           h.Longitud,
+           h.Elevacion
+      FROM hito h
+      JOIN clasifica_hito ch
+        ON (ch.EstadoHito, ch.MunicipioHito, ch.ParroquiaHito, ch.NombreHito)
+         = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)
+     WHERE h.EstadoOperativo = 'disponible'
+       AND (p_estado IS NULL OR LOWER(h.NombreEstado) = LOWER(p_estado))
+       AND (p_libre_acceso IS NULL OR h.LibreAcceso = p_libre_acceso)
+       AND (p_categoria IS NULL OR EXISTS (
+           SELECT 1 FROM clasifica_hito ch2
+            WHERE (ch2.EstadoHito, ch2.MunicipioHito, ch2.ParroquiaHito, ch2.NombreHito)
+                = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)
+              AND LOWER(ch2.NombreCategoria) = LOWER(p_categoria)
+       ))
+     GROUP BY h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito,
+              h.LibreAcceso, h.Latitud, h.Longitud, h.Elevacion
+     ORDER BY h.NombreEstado, h.NombreMunicipio, h.NombreHito;
+$$;
+COMMENT ON FUNCTION fn_vaa03_buscar_hitos_disponibles(TEXT, TEXT, BOOLEAN)
+    IS 'VA-A-03 · Búsqueda de hitos operativos por categoría, estado y libre acceso · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- A.7 VA-A-04 · Historial de recorridos y visitas de un visitante
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_vaa04_historial_visitante(
+    p_tipo_doc TEXT,
+    p_num_doc  TEXT
+)
+RETURNS TABLE (
+    TipoActividad   TEXT,
+    FechaHoraInicio TIMESTAMP,
+    FechaHoraFin    TIMESTAMP,
+    LugarORuta      TEXT,
+    Estado          TEXT,
+    Municipio       TEXT,
+    Estatus         TEXT
+)
+LANGUAGE sql STABLE AS $$
+    SELECT 'recorrido de ruta'::TEXT AS TipoActividad,
+           r.FechaHoraInicio,
+           r.FechaHoraFin,
+           r.NombreRuta::TEXT AS LugarORuta,
+           r.EstadoRuta::TEXT AS Estado,
+           r.MunicipioRuta::TEXT AS Municipio,
+           r.Estatus::TEXT
+      FROM recorrido r
+     WHERE LOWER(r.TipoDocumento) = LOWER(p_tipo_doc)
+       AND r.NumeroDocumento = p_num_doc
+    UNION ALL
+    SELECT 'visita a hito'::TEXT AS TipoActividad,
+           v.FechaHora AS FechaHoraInicio,
+           v.FechaHora AS FechaHoraFin,
+           v.NombreHito::TEXT AS LugarORuta,
+           v.EstadoHito::TEXT AS Estado,
+           v.MunicipioHito::TEXT AS Municipio,
+           'registrada'::TEXT AS Estatus
+      FROM visita v
+     WHERE LOWER(v.TipoDocumento) = LOWER(p_tipo_doc)
+       AND v.NumeroDocumento = p_num_doc
+     ORDER BY FechaHoraInicio DESC;
+$$;
+COMMENT ON FUNCTION fn_vaa04_historial_visitante(TEXT, TEXT)
+    IS 'VA-A-04 · Bitácora cronológica de recorridos y visitas de un visitante · Autoría: Stephany Trias';-- ############################################################################
 
 
 -- ############################################################################
