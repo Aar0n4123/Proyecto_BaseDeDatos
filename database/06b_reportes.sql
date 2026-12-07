@@ -15,10 +15,133 @@
 
 -- ############################################################################
 -- SECCIÓN A · Módulo A · Autoría: Stephany Trias
--- Pendiente: REP-A-01 (conservación de hitos), REP-A-02 (mejor y peor evaluados),
--- REP-A-03 (afluencia de visitas), REP-A-04 (eventos por región y mes),
--- REP-A-05 (recorridos completados y abandonados).
--- ############################################################################
+-- -- ---------------------------------------------------------------------------
+-- REP-A-01 · Estado de conservación y operatividad de hitos por territorio y categoría
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_rep_a01_conservacion_hitos AS
+SELECT h.NombreEstado    AS Estado,
+       h.NombreMunicipio AS Municipio,
+       h.NombreParroquia AS Parroquia,
+       ch.NombreCategoria AS Categoria,
+       COUNT(*)                                                                  AS TotalHitos,
+       COUNT(*) FILTER (WHERE h.EstadoOperativo = 'disponible')                  AS Disponibles,
+       COUNT(*) FILTER (WHERE h.EstadoOperativo = 'en restauración')             AS EnRestauracion,
+       COUNT(*) FILTER (WHERE h.EstadoOperativo = 'clausurado temporalmente')    AS ClausuradosTemporalmente,
+       COUNT(*) FILTER (WHERE h.EstadoOperativo = 'cerrado permanentemente')     AS CerradosPermanentemente,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE h.EstadoOperativo = 'disponible')
+             / NULLIF(COUNT(*), 0), 1)                                           AS PorcentajeOperativo
+  FROM hito h
+  JOIN clasifica_hito ch
+    ON (ch.EstadoHito, ch.MunicipioHito, ch.ParroquiaHito, ch.NombreHito)
+     = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)
+ GROUP BY 1, 2, 3, 4
+ ORDER BY h.NombreEstado, h.NombreMunicipio, ch.NombreCategoria;
+COMMENT ON VIEW v_rep_a01_conservacion_hitos
+    IS 'REP-A-01 · Estado de conservación y operatividad de hitos por región y categoría · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- REP-A-02 · Ranking de hitos y rutas mejor y peor evaluados
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_rep_a02_ranking_evaluaciones AS
+SELECT 'hito'::TEXT                                     AS TipoElemento,
+       h.NombreEstado                                   AS Estado,
+       h.NombreMunicipio                                AS Municipio,
+       h.ParroquiaHito                                  AS Parroquia,
+       h.NombreHito                                     AS NombreElemento,
+       COUNT(e.CodigoEvaluacion)                        AS TotalEvaluaciones,
+       ROUND(AVG(e.Calificacion), 2)                    AS CalificacionPromedio,
+       ROUND(AVG(e.IndiceSeguridad), 2)                 AS SeguridadPromedio,
+       MIN(e.Calificacion)                              AS CalificacionMinima,
+       MAX(e.Calificacion)                              AS CalificacionMaxima
+  FROM (SELECT NombreEstado, NombreMunicipio, NombreParroquia AS ParroquiaHito, NombreHito FROM hito) h
+  LEFT JOIN evaluacion e
+    ON (e.EstadoHito, e.MunicipioHito, e.ParroquiaHito, e.NombreHito)
+     = (h.NombreEstado, h.NombreMunicipio, h.ParroquiaHito, h.NombreHito)
+ GROUP BY 1, 2, 3, 4, 5
+UNION ALL
+SELECT 'ruta'::TEXT                                     AS TipoElemento,
+       r.NombreEstado                                   AS Estado,
+       r.NombreMunicipio                                AS Municipio,
+       NULL::VARCHAR(80)                                AS Parroquia,
+       r.NombreRuta                                     AS NombreElemento,
+       COUNT(e.CodigoEvaluacion)                        AS TotalEvaluaciones,
+       ROUND(AVG(e.Calificacion), 2)                    AS CalificacionPromedio,
+       ROUND(AVG(e.IndiceSeguridad), 2)                 AS SeguridadPromedio,
+       MIN(e.Calificacion)                              AS CalificacionMinima,
+       MAX(e.Calificacion)                              AS CalificacionMaxima
+  FROM ruta r
+  LEFT JOIN evaluacion e
+    ON (e.EstadoRuta, e.MunicipioRuta, e.NombreRuta)
+     = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+ GROUP BY 1, 2, 3, 4, 5
+ ORDER BY CalificacionPromedio DESC NULLS LAST, TotalEvaluaciones DESC, NombreElemento;
+COMMENT ON VIEW v_rep_a02_ranking_evaluaciones
+    IS 'REP-A-02 · Ranking de hitos y rutas mejor y peor evaluados · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- REP-A-03 · Afluencia de visitas registradas por hito, territorio y mes
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_rep_a03_afluencia_visitas AS
+SELECT h.NombreEstado    AS Estado,
+       h.NombreMunicipio AS Municipio,
+       h.NombreParroquia AS Parroquia,
+       h.NombreHito      AS Hito,
+       h.EstadoOperativo,
+       to_char(date_trunc('month', v.FechaHora), 'YYYY-MM') AS Mes,
+       COUNT(v.FechaHora)                                    AS TotalVisitas,
+       COUNT(DISTINCT v.TipoDocumento || '|' || v.NumeroDocumento) AS VisitantesUnicos
+  FROM hito h
+  LEFT JOIN visita v
+    ON (v.EstadoHito, v.MunicipioHito, v.ParroquiaHito, v.NombreHito)
+     = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)
+ GROUP BY 1, 2, 3, 4, 5, 6
+ ORDER BY TotalVisitas DESC, h.NombreEstado, h.NombreHito;
+COMMENT ON VIEW v_rep_a03_afluencia_visitas
+    IS 'REP-A-03 · Afluencia de visitas y visitantes únicos por hito y mes · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- REP-A-04 · Programación de eventos culturales por región y mes
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_rep_a04_eventos_region_mes AS
+SELECT sc.EstadoHito    AS Estado,
+       sc.MunicipioHito AS Municipio,
+       to_char(date_trunc('month', ev.FechaHoraInicio), 'YYYY-MM') AS Mes,
+       COUNT(DISTINCT ev.CodigoEvento)                             AS TotalEventos,
+       COUNT(DISTINCT sc.NombreHito)                               AS HitosSedeInvolucrados,
+       string_agg(DISTINCT ev.Nombre, '; ' ORDER BY ev.Nombre)     AS ListadoEventos
+  FROM se_celebra_en sc
+  JOIN evento ev ON ev.CodigoEvento = sc.CodigoEvento
+ GROUP BY 1, 2, 3
+ ORDER BY Mes DESC, sc.EstadoHito, sc.MunicipioHito;
+COMMENT ON VIEW v_rep_a04_eventos_region_mes
+    IS 'REP-A-04 · Eventos culturales y sedes involucradas por región y mes · Autoría: Stephany Trias';
+
+-- ---------------------------------------------------------------------------
+-- REP-A-05 · Tasa de recorridos completados y abandonados por ruta
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_rep_a05_recorridos_rutas AS
+SELECT r.NombreEstado    AS Estado,
+       r.NombreMunicipio AS Municipio,
+       r.NombreRuta,
+       r.NivelDificultad,
+       COUNT(rec.FechaHoraInicio)                                          AS TotalRecorridos,
+       COUNT(*) FILTER (WHERE rec.Estatus = 'completado')                  AS Completados,
+       COUNT(*) FILTER (WHERE rec.Estatus = 'abandonado')                  AS Abandonados,
+       COUNT(*) FILTER (WHERE rec.Estatus = 'en curso')                    AS EnCurso,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE rec.Estatus = 'completado')
+             / NULLIF(COUNT(rec.FechaHoraInicio), 0), 1)                   AS PorcentajeCompletados,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE rec.Estatus = 'abandonado')
+             / NULLIF(COUNT(rec.FechaHoraInicio), 0), 1)                   AS PorcentajeAbandonados,
+       ROUND((AVG(EXTRACT(EPOCH FROM (rec.FechaHoraFin - rec.FechaHoraInicio)) / 60.0)
+              FILTER (WHERE rec.Estatus = 'completado'))::NUMERIC, 1)      AS DuracionRealPromedioMin
+  FROM ruta r
+  LEFT JOIN recorrido rec
+    ON (rec.EstadoRuta, rec.MunicipioRuta, rec.NombreRuta)
+     = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+ GROUP BY 1, 2, 3, 4
+ ORDER BY TotalRecorridos DESC, r.NombreEstado, r.NombreRuta;
+COMMENT ON VIEW v_rep_a05_recorridos_rutas
+    IS 'REP-A-05 · Recorridos completados, abandonados y duración real promedio por ruta · Autoría: Stephany Trias';-- ############################################################################
 
 
 -- ############################################################################
