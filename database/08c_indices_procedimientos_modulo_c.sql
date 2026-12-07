@@ -498,6 +498,39 @@ END $$;
 
 
 -- =============================================================================
+-- 8C.6 FORMATO DE LA CÉDULA DEL VISITANTE (REQ-C-02)
+-- El login acepta «27845613» y lo convierte en «V-27845613», pero el registro
+-- guardaba la cédula tal como se escribía. Quien se registraba sin «V-» luego no
+-- podía entrar («algún dato es incorrecto»). Se corrige en los dos lados:
+--   1 · Se normalizan las cédulas ya guardadas (27845613 → V-27845613).
+--       Las FK con ON UPDATE CASCADE actualizan credenciales, visitas, etc.
+--   2 · Restricción explícita (usa dos columnas: EXP_) para que no vuelva a pasar.
+-- =============================================================================
+UPDATE visitante
+SET NumeroDocumento = CASE
+        WHEN upper(replace(trim(NumeroDocumento), '.', '')) ~ '^[0-9]{6,9}$'
+            THEN 'V-' || upper(replace(trim(NumeroDocumento), '.', ''))
+        ELSE regexp_replace(upper(replace(trim(NumeroDocumento), '.', '')), '^([VE])-?([0-9]{6,9})$', '\1-\2')
+    END
+WHERE TipoDocumento = 'cédula'
+  AND NumeroDocumento !~ '^[VE]-[0-9]{6,9}$';
+
+-- El UPDATE deja pendiente el trigger diferido RR-C-01 (se revisa al final de la
+-- transacción) y PostgreSQL no permite ALTER TABLE con eventos pendientes.
+-- SET CONSTRAINTS … IMMEDIATE lo revisa ahora mismo y libera la tabla.
+SET CONSTRAINTS ALL IMMEDIATE;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conrelid = 'visitante'::regclass AND conname = 'exp_visitante_r_1') THEN
+        ALTER TABLE visitante ADD CONSTRAINT exp_visitante_r_1
+            CHECK (TipoDocumento <> 'cédula' OR NumeroDocumento ~ '^[VE]-[0-9]{6,9}$');
+    END IF;
+END $$;
+
+
+-- =============================================================================
 -- VERIFICACIÓN · debe mostrar 15 · 2 · 1 · 0
 -- =============================================================================
 SELECT

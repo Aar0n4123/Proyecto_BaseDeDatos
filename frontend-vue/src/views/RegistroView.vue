@@ -51,6 +51,11 @@ function continuar() {
   }
   paso.value++
 }
+/** Acepta la cédula con o sin «V-» o puntos (27.845.613, V27845613) y la deja como V-27845613. */
+function normalizarCedula(valor: string) {
+  const s = valor.trim().toUpperCase().replace(/\./g, '')
+  return /^\d{6,9}$/.test(s) ? 'V-' + s : s.replace(/^([VE])(\d)/, '$1-$2')
+}
 async function registrar() {
   error.value = ''
   if (cuenta.clave.length < 8) { error.value = 'La contraseña debe tener al menos 8 caracteres.'; return }
@@ -58,7 +63,9 @@ async function registrar() {
   if (tipo.value === 'institucion' && cuenta.claveEnlace.length < 8) { error.value = 'La contraseña del enlace debe tener al menos 8 caracteres.'; return }
   enviando.value = true
   try {
-    const cuerpo = tipo.value === 'visitante' ? { ...v, clave: cuenta.clave }
+    // La cédula se guarda siempre como «V-12345678», igual que la escribe el login.
+    const numero = v.tipoDocumento === 'cédula' ? normalizarCedula(v.numeroDocumento) : v.numeroDocumento.trim().toUpperCase()
+    const cuerpo = tipo.value === 'visitante' ? { ...v, numeroDocumento: numero, clave: cuenta.clave }
       : tipo.value === 'guia' ? { ...g, clave: cuenta.clave }
       : tipo.value === 'comercio' ? { ...c, clave: cuenta.clave }
       : { ...i, clave: cuenta.clave, claveEnlace: cuenta.claveEnlace }
