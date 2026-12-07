@@ -27,7 +27,7 @@ export const REPORTES: Reporte[] = [
     codigo: 'rep-c-01', modulo: 'C', autor: 'Nadibeth Buiz', disponible: true,
     titulo: 'Afluencia y recaudación por hito',
     pregunta: '¿Cuántas credenciales y beneficiarios recibió cada hito por mes, cuánto se recaudó y qué porcentaje se canjeó?',
-    roles: ['admin', 'institucion', 'funcionario'],
+    roles: ['institucion', 'funcionario'],
     columnas: [
       { clave: 'estado', titulo: 'Estado' }, { clave: 'municipio', titulo: 'Municipio' },
       { clave: 'parroquia', titulo: 'Parroquia' }, { clave: 'hito', titulo: 'Hito' }, { clave: 'mes', titulo: 'Mes' },
@@ -45,7 +45,7 @@ export const REPORTES: Reporte[] = [
     codigo: 'rep-c-02', modulo: 'C', autor: 'Nadibeth Buiz', disponible: true,
     titulo: 'Demanda de servicios en ruta',
     pregunta: '¿Qué tipologías de servicio se reservan más, de qué oferentes y con qué ingresos?',
-    roles: ['admin', 'institucion', 'comercio', 'guia'],
+    roles: ['institucion', 'comercio', 'guia'],
     soloPropias: { roles: ['comercio', 'guia'], columna: 'idusuariooferente' },
     columnas: [
       { clave: 'periodo', titulo: 'Período' }, { clave: 'tipologia', titulo: 'Tipología' },
@@ -60,7 +60,7 @@ export const REPORTES: Reporte[] = [
     codigo: 'rep-c-03', modulo: 'C', autor: 'Nadibeth Buiz', disponible: true,
     titulo: 'Desempeño de guías',
     pregunta: '¿Qué guías dirigen más experiencias, en qué rutas están adscritos y cómo califican los visitantes esas rutas?',
-    roles: ['admin', 'visitante', 'institucion', 'guia'],
+    roles: ['visitante', 'institucion', 'guia'],
     columnas: [
       { clave: 'nombres', titulo: 'Nombres' }, { clave: 'apellidos', titulo: 'Apellidos' },
       { clave: 'numerortn', titulo: 'RTN' }, { clave: 'idiomas', titulo: 'Idiomas' },
@@ -77,7 +77,7 @@ export const REPORTES: Reporte[] = [
     codigo: 'rep-c-04', modulo: 'C', autor: 'Nadibeth Buiz', disponible: true,
     titulo: 'Perfil de visitantes y accesibilidad',
     pregunta: '¿De qué países vienen los visitantes, qué idiomas hablan y qué necesidades de accesibilidad declaran?',
-    roles: ['admin', 'institucion'],
+    roles: ['institucion'],
     columnas: [
       { clave: 'paisorigen', titulo: 'País de origen' }, { clave: 'idiomanativo', titulo: 'Idioma nativo' },
       { clave: 'visitantes', titulo: 'Visitantes', tipo: 'numero' },
@@ -89,7 +89,7 @@ export const REPORTES: Reporte[] = [
     codigo: 'rep-c-05', modulo: 'C', autor: 'Nadibeth Buiz', disponible: true,
     titulo: 'Control de validaciones',
     pregunta: '¿Cuántas credenciales asignadas a un validador se canjearon, siguen pendientes o vencieron sin uso en un período?',
-    roles: ['admin', 'comercio', 'guia', 'institucion'],
+    roles: ['comercio', 'guia', 'institucion'],
     soloPropias: { roles: ['comercio', 'guia'], columna: 'idusuariovalidador' },
     columnas: [
       { clave: 'validador', titulo: 'Validador' }, { clave: 'tipovalidador', titulo: 'Tipo' },
@@ -112,7 +112,7 @@ export const REPORTES: Reporte[] = [
     ['rep-a-05', 'Recorridos completados y abandonados por ruta'],
   ].map(([codigo, titulo]): Reporte => ({
     codigo: codigo!, titulo: titulo!, pregunta: '', modulo: 'A', autor: 'Stephany Trias',
-    roles: ['admin', 'institucion', 'guia'], columnas: [], disponible: false,
+    roles: ['institucion', 'guia'], columnas: [], disponible: false,
   })),
   ...[
     ['rep-b-01', 'Monitoreo de incidencias y tiempos de resolución'],
@@ -121,7 +121,7 @@ export const REPORTES: Reporte[] = [
     ['rep-b-04', 'Demanda y uso de rutas por categoría'],
   ].map(([codigo, titulo]): Reporte => ({
     codigo: codigo!, titulo: titulo!, pregunta: '', modulo: 'B', autor: 'Aaron Rojas',
-    roles: ['admin', 'institucion', 'funcionario', 'guia'], columnas: [], disponible: false,
+    roles: ['institucion', 'funcionario', 'guia'], columnas: [], disponible: false,
   })),
 ]
 

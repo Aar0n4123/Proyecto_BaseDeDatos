@@ -1,6 +1,7 @@
 -- ============================================================================
 -- RutasVenezuela · 06c_web_modulo_c.sql
 -- Funciones y vistas que usan las pantallas web del módulo C (M-02 a M-08, M-18, M-19)
+-- y la programación diaria del vencimiento de credenciales (VA-C-04)
 -- Autoría: Nadibeth Buiz · Grupo 5 · UCAB · NRC 17392
 -- Requisito: haber ejecutado 01 a 06b. Se puede volver a ejecutar sin problema.
 -- Seguridad (Aaron, 07_seguridad.sql): dar EXECUTE/SELECT al rol de la aplicación sobre
@@ -228,6 +229,26 @@ FROM credencial c
 WHERE c.Estatus = 'canjeado'
 GROUP BY 1, 2, 3, 4;
 COMMENT ON VIEW v_rep_c05_canjes_por_hora IS 'REP-C-05 · Canjes por hora del día (M-19) · Autoría: Nadibeth Buiz';
+
+-- ---------------------------------------------------------------------------
+-- C.23 · VA-C-04 automático: vencimiento diario de credenciales
+-- fn_vencer_credenciales (04c) pasa a «vencido» toda credencial «emitida» cuya fecha ya pasó.
+-- Aquí se programa para que corra sola todos los días a las 00:05 de Venezuela (04:05 UTC)
+-- con pg_cron, la extensión de tareas programadas de PostgreSQL que trae Supabase.
+-- Si pg_cron no está activo (Database → Extensions → pg_cron), solo avisa y no falla.
+-- Además se ejecuta una vez ahora, para dejar al día las que ya vencieron.
+-- ---------------------------------------------------------------------------
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+        PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'rutas_vencer_credenciales';
+        PERFORM cron.schedule('rutas_vencer_credenciales', '5 4 * * *', 'SELECT public.fn_vencer_credenciales()');
+        RAISE NOTICE 'VA-C-04 programado con pg_cron: todos los días a las 00:05 de Venezuela.';
+    ELSE
+        RAISE NOTICE 'pg_cron no está activo: actívalo en Database → Extensions y vuelve a ejecutar este bloque.';
+    END IF;
+END $$;
+SELECT fn_vencer_credenciales() AS credenciales_vencidas_ahora;
 
 -- Verificación: debe devolver 6 funciones y 3 vistas
 SELECT (SELECT count(*) FROM pg_proc WHERE proname IN ('fn_registrar_guia','fn_registrar_comercio','fn_registrar_institucion',

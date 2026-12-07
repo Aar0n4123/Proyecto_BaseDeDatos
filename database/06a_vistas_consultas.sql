@@ -14,6 +14,39 @@
 
 
 -- ############################################################################
+-- UTILIDADES COMPARTIDAS (se crean primero porque las usan varias secciones)
+-- ############################################################################
+
+-- ---------------------------------------------------------------------------
+-- B.0 fn_distancia_haversine_m · Distancia geodésica en metros (SQL puro, sin PostGIS)
+-- Radio medio terrestre R = 6.371.000 m. Acotado a [0, 1] antes de SQRT/ASIN
+-- para evitar errores de punto flotante en puntos coincidentes o antipodales.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_distancia_haversine_m(
+    p_lat1 DOUBLE PRECISION,
+    p_lon1 DOUBLE PRECISION,
+    p_lat2 DOUBLE PRECISION,
+    p_lon2 DOUBLE PRECISION
+)
+RETURNS NUMERIC
+LANGUAGE sql IMMUTABLE STRICT AS $$
+    SELECT ROUND((
+        2.0 * 6371000.0 * ASIN(
+            SQRT(
+                LEAST(1.0::DOUBLE PRECISION, GREATEST(0.0::DOUBLE PRECISION,
+                    POWER(SIN(RADIANS(p_lat2 - p_lat1) / 2.0), 2.0)
+                    + COS(RADIANS(p_lat1)) * COS(RADIANS(p_lat2))
+                      * POWER(SIN(RADIANS(p_lon2 - p_lon1) / 2.0), 2.0)
+                ))
+            )
+        )
+    )::NUMERIC, 2);
+$$;
+COMMENT ON FUNCTION fn_distancia_haversine_m(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION)
+    IS 'Utilidad geográfica Haversine (metros) · Módulo B · Autoría: Aaron Rojas';
+
+
+-- ############################################################################
 -- SECCIÓN A · Módulo A · Autoría: Stephany Trias
 -- ---------------------------------------------------------------------------
 -- A.1 v_evaluacion_verificada · Vista de evaluaciones con RecorridoVerificado (RR-A-09, D-10)
@@ -365,7 +398,8 @@ LANGUAGE sql STABLE AS $$
      ORDER BY FechaHoraInicio DESC;
 $$;
 COMMENT ON FUNCTION fn_vaa04_historial_visitante(TEXT, TEXT)
-    IS 'VA-A-04 · Bitácora cronológica de recorridos y visitas de un visitante · Autoría: Stephany Trias';-- ############################################################################
+    IS 'VA-A-04 · Bitácora cronológica de recorridos y visitas de un visitante · Autoría: Stephany Trias';
+-- ############################################################################
 
 
 -- ############################################################################
@@ -384,33 +418,8 @@ COMMENT ON FUNCTION fn_vaa04_historial_visitante(TEXT, TEXT)
 --   B.10 fn_vab03_buscar_rutas_accesibles  · VA-B-03: búsqueda avanzada por accesibilidad y equipamiento
 -- ############################################################################
 
--- ---------------------------------------------------------------------------
--- B.0 fn_distancia_haversine_m · Distancia geodésica en metros (SQL puro, sin PostGIS)
--- Radio medio terrestre R = 6.371.000 m. Acotado a [0, 1] antes de SQRT/ASIN
--- para evitar errores de punto flotante en puntos coincidentes o antipodales.
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_distancia_haversine_m(
-    p_lat1 DOUBLE PRECISION,
-    p_lon1 DOUBLE PRECISION,
-    p_lat2 DOUBLE PRECISION,
-    p_lon2 DOUBLE PRECISION
-)
-RETURNS NUMERIC
-LANGUAGE sql IMMUTABLE STRICT AS $$
-    SELECT ROUND((
-        2.0 * 6371000.0 * ASIN(
-            SQRT(
-                LEAST(1.0::DOUBLE PRECISION, GREATEST(0.0::DOUBLE PRECISION,
-                    POWER(SIN(RADIANS(p_lat2 - p_lat1) / 2.0), 2.0)
-                    + COS(RADIANS(p_lat1)) * COS(RADIANS(p_lat2))
-                      * POWER(SIN(RADIANS(p_lon2 - p_lon1) / 2.0), 2.0)
-                ))
-            )
-        )
-    )::NUMERIC, 2);
-$$;
-COMMENT ON FUNCTION fn_distancia_haversine_m(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION)
-    IS 'Utilidad geográfica Haversine (metros) · Módulo B · Autoría: Aaron Rojas';
+-- (B.0 fn_distancia_haversine_m está al inicio del archivo, en «Utilidades compartidas»,
+--  porque CON-05 de la Sección A también la usa y debe existir antes.)
 
 -- ---------------------------------------------------------------------------
 -- B.1 v_tramo_con_desnivel · Red vial con Desnivel derivado (RE-27, D-10, REQ-B-01)

@@ -4,13 +4,15 @@
 // en el borde del Auyantepui (animación solo con CSS: transform y opacity, sin librerías, y se
 // desactiva si el sistema pide «reducir movimiento»). Derecha: identificador según el tipo de
 // actor + contraseña. La contraseña se verifica en la base con bcrypt (fn_autenticar).
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { http, mensajeError } from '@/api/http'
 import { sesion, type TipoActor } from '@/stores/sesion'
 import Icono from '@/components/Icono.vue'
 
 const router = useRouter()
+const route = useRoute()
+const expirada = route.query.expirada === '1'
 
 const TIPOS: { valor: TipoActor; titulo: string; icono: string }[] = [
   { valor: 'visitante', titulo: 'Visitante', icono: 'perfil' },
@@ -18,11 +20,6 @@ const TIPOS: { valor: TipoActor; titulo: string; icono: string }[] = [
   { valor: 'comercio', titulo: 'Comercio', icono: 'tienda' },
   { valor: 'institucion', titulo: 'Institución', icono: 'institucion' },
   { valor: 'funcionario', titulo: 'Funcionario', icono: 'documento' },
-]
-
-const TIPOS_INTERNOS: { valor: TipoActor; titulo: string; icono: string }[] = [
-  { valor: 'admin', titulo: 'Administrador', icono: 'escudo' },
-  { valor: 'auditor', titulo: 'Auditor', icono: 'vista' },
 ]
 
 const RECORDADO = 'rutasvenezuela.recordado'
@@ -53,8 +50,6 @@ const etiquetas = computed(() => ({
   comercio: { id1: 'RIF del comercio', ph1: 'J-40123456-7' },
   institucion: { id1: 'RIF de la institución', ph1: 'G-20003456-1' },
   funcionario: { id1: 'Cédula', ph1: 'V-19456321' },
-  admin: { id1: 'Usuario administrador', ph1: 'admin' },
-  auditor: { id1: 'Usuario auditor', ph1: 'auditor' },
 }[form.tipo] as { id1: string; ph1: string; id2?: string; ph2?: string }))
 
 /** Acepta la cédula con o sin «V-», como la escribe la gente. */
@@ -72,9 +67,6 @@ async function entrar() {
     id1 = form.tipoDocumento
   } else if (form.tipo === 'funcionario') {
     id1 = normalizarCedula(form.id1)
-  } else if (form.tipo === 'admin' || form.tipo === 'auditor') {
-    id1 = id1.toLowerCase()
-    id2 = null
   } else {
     id1 = id1.toUpperCase()
     id2 = id2 ? id2.toUpperCase() : null
@@ -94,23 +86,120 @@ async function entrar() {
   }
 }
 
-// Solo en desarrollo: rellena una cuenta de prueba (05b / 07_seguridad) para la demostración.
+// ---------------------------------------------------------------------------------------------
+// La guacamaya mira el puntero · Autoría: Nadibeth Buiz
+// Cuando ya se posó, gira la cabeza (±28°) y mueve la pupila hacia el puntero; si el puntero pasa
+// a su espalda (el formulario está a la derecha), se voltea. Mientras escribes mira el campo, y
+// asiente con cada tecla. Con la contraseña oculta mira para otro lado (no espía); si la muestras
+// con el ojo, se asoma. Todo se calcula con requestAnimationFrame y se escribe directo en los
+// atributos transform del SVG (sin volver a dibujar el formulario). Se apaga con «reducir
+// movimiento» y en pantallas táctiles.
+const lienzo = ref<SVGSVGElement | null>(null)
+const giroEl = ref<SVGGElement | null>(null)
+const cabezaEl = ref<SVGGElement | null>(null)
+const pupilaEl = ref<SVGCircleElement | null>(null)
+const siguiendo = ref(false)
+const PATAS = { x: 522, y: 431 } // dónde se posa, en coordenadas del dibujo
+const actual = { giro: 1, angulo: 0, px: 0, py: 0 }
+let objetivo = { giro: 1, angulo: 0, px: 0, py: 0 }
+let asentir = 0
+let cuadro = 0
+let temporizadorLlegada = 0
+const puedeMoverse = typeof window !== 'undefined'
+  && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && window.matchMedia('(hover: hover)').matches
+
+function apuntarA(x: number, y: number) {
+  const svg = lienzo.value
+  const ctm = svg?.getScreenCTM()
+  if (!svg || !ctm || !siguiendo.value) return
+  const p = new DOMPoint(x, y).matrixTransform(ctm.inverse())
+  const dxPatas = p.x - PATAS.x
+  // se voltea solo si el puntero queda claramente a un lado (evita que tiemble en el medio)
+  const giro = dxPatas > 26 ? -1 : dxPatas < -26 ? 1 : objetivo.giro
+  const dx = (p.x - (PATAS.x - 5 * giro)) * giro // en el dibujo, «al frente» es hacia la izquierda
+  const dy = p.y - (PATAS.y - 49)
+  const angulo = Math.max(-28, Math.min(28, (Math.atan2(-dy, -dx) * 180) / Math.PI))
+  const d = Math.hypot(dx, dy) || 1
+  objetivo = { giro, angulo, px: (dx / d) * 0.6, py: (dy / d) * 0.6 }
+  animar()
+}
+function mirarParaOtroLado() {
+  objetivo = { giro: 1, angulo: -22, px: -0.5, py: 0.55 }
+  animar()
+}
+function animar() {
+  if (!cuadro) cuadro = requestAnimationFrame(paso)
+}
+function paso() {
+  actual.giro += (objetivo.giro - actual.giro) * 0.2
+  actual.angulo += (objetivo.angulo + asentir - actual.angulo) * 0.18
+  actual.px += (objetivo.px - actual.px) * 0.25
+  actual.py += (objetivo.py - actual.py) * 0.25
+  asentir *= 0.82
+  giroEl.value?.setAttribute('transform', `scale(${actual.giro.toFixed(3)} 1)`)
+  cabezaEl.value?.setAttribute('transform', `rotate(${actual.angulo.toFixed(2)} -3 -42)`)
+  pupilaEl.value?.setAttribute('transform', `translate(${actual.px.toFixed(2)} ${actual.py.toFixed(2)})`)
+  const quieta = Math.abs(objetivo.giro - actual.giro) < 0.005 && Math.abs(objetivo.angulo - actual.angulo) < 0.05 && Math.abs(asentir) < 0.05
+  cuadro = quieta ? 0 : requestAnimationFrame(paso)
+}
+
+function alMoverPuntero(e: PointerEvent) {
+  if (e.pointerType === 'mouse') apuntarA(e.clientX, e.clientY)
+}
+/** Punto aproximado del cursor de texto dentro del campo (para que la mirada avance al escribir). */
+function mirarCampo(el: HTMLInputElement | HTMLSelectElement) {
+  const r = el.getBoundingClientRect()
+  const largo = el instanceof HTMLInputElement ? el.value.length : 0
+  apuntarA(r.left + 12 + Math.min(r.width - 24, largo * 7.4), r.top + r.height / 2)
+}
+function alEnfocar(e: FocusEvent) {
+  const el = e.target
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement) || el.type === 'checkbox') return
+  if (el.id === 'clave' && !verClave.value) mirarParaOtroLado()
+  else mirarCampo(el)
+}
+function alEscribir(e: Event) {
+  const el = e.target
+  if (!(el instanceof HTMLInputElement) || !siguiendo.value) return
+  asentir = el.id === 'clave' && !verClave.value ? 4 : -7 // asiente con cada tecla
+  if (el.id === 'clave' && !verClave.value) mirarParaOtroLado()
+  else mirarCampo(el)
+}
+function alSalir() {
+  objetivo = { ...objetivo, angulo: 0, px: 0, py: 0 }
+  animar()
+}
+// al mostrar la contraseña, la guacamaya se asoma; al ocultarla, vuelve a mirar para otro lado
+watch(verClave, (ver) => {
+  const el = document.activeElement
+  if (!(el instanceof HTMLInputElement) || el.id !== 'clave') return
+  if (ver) mirarCampo(el)
+  else mirarParaOtroLado()
+})
+
+onMounted(() => {
+  if (!puedeMoverse) return
+  // empieza cuando termina de posarse (la llegada dura 0,5 s de espera + 3,6 s de vuelo)
+  temporizadorLlegada = window.setTimeout(() => { siguiendo.value = true }, 4300)
+  window.addEventListener('pointermove', alMoverPuntero, { passive: true })
+})
+onBeforeUnmount(() => {
+  clearTimeout(temporizadorLlegada)
+  cancelAnimationFrame(cuadro)
+  window.removeEventListener('pointermove', alMoverPuntero)
+})
+
+// Solo en desarrollo: rellena una cuenta de prueba de 05b (contraseña Rutas2026) para la demostración.
 const desarrollo = import.meta.env.DEV
-const PRUEBA: Record<TipoActor, [string, string, string]> = {
-  visitante: ['18765432', '', 'Rutas2026'],
-  guia: ['RTN-0100231', 'LIC-DC-0451', 'Rutas2026'],
-  comercio: ['J-40123456-7', '', 'Rutas2026'],
-  institucion: ['G-20003456-1', '', 'Rutas2026'],
-  funcionario: ['V-19456321', '', 'Rutas2026'],
-  admin: ['admin', '', 'AdminRutas2026'],
-  auditor: ['auditor', '', 'AuditorRutas2026'],
+const PRUEBA: Record<TipoActor, [string, string]> = {
+  visitante: ['18765432', ''], guia: ['RTN-0100231', 'LIC-DC-0451'], comercio: ['J-40123456-7', ''],
+  institucion: ['G-20003456-1', ''], funcionario: ['V-19456321', ''],
 }
 function usarPrueba() {
-  const [a, b, c] = PRUEBA[form.tipo]
+  const [a, b] = PRUEBA[form.tipo]
   form.tipoDocumento = 'cédula'
-  form.id1 = a; form.id2 = b; form.clave = c
+  form.id1 = a; form.id2 = b; form.clave = 'Rutas2026'
 }
-const tituloTipoActual = computed(() => [...TIPOS, ...TIPOS_INTERNOS].find((t) => t.valor === form.tipo)?.titulo ?? '')
 const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
 </script>
 
@@ -118,7 +207,7 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
   <div class="login">
     <!-- ================= Ilustración ================= -->
     <section class="escena" aria-label="Salto Ángel, Parque Nacional Canaima">
-      <svg class="paisaje" viewBox="0 0 640 820" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+      <svg ref="lienzo" class="paisaje" viewBox="0 0 640 820" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
         <defs>
           <linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stop-color="#121a54" />
@@ -227,20 +316,22 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
             </g>
             <!-- Posada sobre el borde del tepuy -->
             <g class="posada">
+              <g ref="giroEl" class="giro">
               <path class="cola" d="M6 -14 C12 10 18 36 26 66 L20 68 C12 40 6 14 0 -10 Z" fill="#c81e2a" />
               <path d="M20 46 L26 66 L20 68 L16 50 Z" fill="#2563c9" />
               <ellipse cx="0" cy="-26" rx="11.5" ry="20" transform="rotate(14 0 -26)" fill="#d7262e" />
               <path d="M-2 -40 C10 -40 16 -28 14 -10 C14 4 16 16 20 30 C10 20 4 6 0 -8 Z" fill="#f2c230" />
               <path d="M2 -26 C12 -22 16 -8 14 6 C16 16 18 24 22 34 C12 26 6 12 4 0 Z" fill="#2563c9" />
               <path d="M-2 -40 C6 -40 10 -36 10 -30 C6 -32 2 -32 -2 -30 Z" fill="#e02c36" />
-              <g class="cabeza">
+              <g ref="cabezaEl" class="cabeza" :class="{ siguiendo }">
                 <circle cx="-5" cy="-49" r="9.5" fill="#d7262e" />
                 <ellipse cx="-8.5" cy="-49" rx="5" ry="6" fill="#f6eee4" />
-                <circle cx="-9" cy="-50.5" r="2" fill="#f2c230" /><circle cx="-9" cy="-50.5" r="1.2" fill="#151515" />
+                <circle cx="-9" cy="-50.5" r="2" fill="#f2c230" /><circle ref="pupilaEl" cx="-9" cy="-50.5" r="1.2" fill="#151515" />
                 <path d="M-13 -53 C-22 -53 -24 -45 -19.5 -41 C-19 -45 -17 -47 -12.5 -47.5 Z" fill="#efe6d2" />
                 <path d="M-13 -46.5 C-16.5 -45.5 -17.5 -43 -16 -40.5 C-14 -43 -12.5 -44 -11.5 -45 Z" fill="#2a2a2a" />
               </g>
               <path d="M-6 -2 l-3 3 M-2 -1 l-1 3 M4 -2 l1 3 M8 -2 l3 3" stroke="#3b3b44" stroke-width="2" stroke-linecap="round" />
+              </g>
             </g>
           </g>
         </g>
@@ -267,7 +358,7 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
     <!-- ================= Formulario ================= -->
     <section class="panel">
       <div class="tricolor" aria-hidden="true"><i /><i /><i /></div>
-      <form class="caja" @submit.prevent="entrar">
+      <form class="caja" @submit.prevent="entrar" @focusin="alEnfocar" @input="alEscribir" @focusout="alSalir">
         <h2>Bienvenido de vuelta</h2>
         <p class="sub-login">Inicia sesión con el identificador de tu cuenta.</p>
 
@@ -276,15 +367,6 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
           <button v-for="t in TIPOS" :key="t.valor" type="button" role="radio" :aria-checked="form.tipo === t.valor"
                   class="tipo" :class="{ activo: form.tipo === t.valor }" @click="form.tipo = t.valor">
             <Icono :nombre="t.icono" :tam="18" />
-            <span>{{ t.titulo }}</span>
-          </button>
-        </div>
-
-        <div class="internos" role="radiogroup" aria-label="Acceso administrativo y auditoría">
-          <span class="internos-etq"><Icono nombre="candado" :tam="13" />Acceso interno:</span>
-          <button v-for="t in TIPOS_INTERNOS" :key="t.valor" type="button" role="radio" :aria-checked="form.tipo === t.valor"
-                  class="interno-btn" :class="{ activo: form.tipo === t.valor }" @click="form.tipo = t.valor">
-            <Icono :nombre="t.icono" :tam="14" />
             <span>{{ t.titulo }}</span>
           </button>
         </div>
@@ -326,6 +408,7 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
           <span>Tu contraseña se guarda cifrada (bcrypt) y nadie puede leerla. Pide a soporte un restablecimiento: se te asignará una temporal que cambiarás al entrar.</span>
         </p>
 
+        <p v-if="expirada && !error" class="aviso alerta peq"><Icono nombre="reloj" :tam="15" /><span>Tu sesión venció (dura 8 horas). Inicia sesión de nuevo.</span></p>
         <p v-if="error" class="aviso error" role="alert"><Icono nombre="incidencia" :tam="15" /><span>{{ error }}</span></p>
 
         <button class="boton grande bloque" :disabled="enviando">
@@ -338,7 +421,7 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
         </div>
 
         <p class="crear">¿Primera vez en RutasVenezuela? <RouterLink to="/registro">Crea tu cuenta</RouterLink></p>
-        <button v-if="desarrollo" type="button" class="enlace prueba" @click="usarPrueba">Usar cuenta de prueba ({{ tituloTipoActual }})</button>
+        <button v-if="desarrollo" type="button" class="enlace prueba" @click="usarPrueba">Usar cuenta de prueba ({{ TIPOS.find((t) => t.valor === form.tipo)?.titulo }})</button>
       </form>
       <p class="hecho">Hecho en Venezuela · 2026</p>
     </section>
@@ -394,6 +477,7 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
 @keyframes aleteo-tras { from { transform: rotate(-4deg); } to { transform: rotate(44deg) scaleY(.8); } }
 /* Ya posada: gira la cabeza y mueve la cola de vez en cuando */
 .cabeza { transform-box: fill-box; transform-origin: 60% 90%; animation: mirar 6s ease-in-out 5s infinite; }
+.cabeza.siguiendo { animation: none; transform-box: view-box; transform-origin: 0 0; } /* desde aquí la mueve el puntero */
 @keyframes mirar { 0%, 70%, 100% { transform: rotate(0); } 76%, 86% { transform: rotate(-14deg); } }
 .cola { transform-box: fill-box; transform-origin: 10% 0%; animation: cola 7s ease-in-out 5.5s infinite; }
 @keyframes cola { 0%, 80%, 100% { transform: rotate(0); } 86% { transform: rotate(4deg); } 92% { transform: rotate(-3deg); } }
@@ -419,12 +503,6 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
   background: #fff; cursor: pointer; font-size: 11px; font-weight: 600; color: var(--texto-2); transition: all .15s; }
 .tipo:hover { border-color: #9fb0e0; background: #f7f9ff; }
 .tipo.activo { background: var(--primario); border-color: var(--primario); color: #fff; box-shadow: 0 6px 16px rgba(30, 58, 138, .25); }
-.internos { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: -4px; }
-.internos-etq { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--tenue); font-weight: 600; margin-right: 2px; }
-.interno-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--borde-fuerte);
-  background: #f8f9fc; cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--texto-2); transition: all .15s; }
-.interno-btn:hover { border-color: #9fb0e0; background: #eef3ff; }
-.interno-btn.activo { background: var(--marino-900); border-color: var(--marino-900); color: #fff; }
 .fila-login { display: grid; gap: 12px; }
 .fila-login.doble { grid-template-columns: 1fr 1.25fr; }
 .ojo { background: transparent; border: 0; cursor: pointer; padding: 4px; color: var(--tenue); display: grid; }

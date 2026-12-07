@@ -4,7 +4,8 @@
 // VA-C-01: canje en un paso (fn_canjear_credencial): valida y marca «canjeado» en la misma operación.
 // El horario (RR-C-09 / RR-C-10) lo revisa el trigger de la base; si lo viola, el canje no se registra.
 // Rol: comercio o guía asignado como validador.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import jsQR from 'jsqr'
 import { http, mensajeError } from '@/api/http'
 import { sesion } from '@/stores/sesion'
 import { avisar } from '@/stores/ui'
@@ -88,35 +89,86 @@ function resumen(m: string) {
 }
 function otra() { resultado.value = null; experiencia.value = null; codigo.value = '' }
 
-// ---------------- Cámara (solo si el navegador trae BarcodeDetector; si no, se escribe el código)
+// ---------------- Cámara: escaneo real del QR
+// Se pide permiso a la cámara (getUserMedia; funciona en localhost o https) y se analizan unos 7
+// cuadros por segundo. Si el navegador trae BarcodeDetector (Chrome en Android y Mac) se usa ese
+// lector; si no (Chrome y Edge en Windows, Firefox), se usa jsQR, un lector en JavaScript puro.
+// Al leer un código «CR-…» se apaga la cámara y se valida sola, igual que si se escribiera.
 const video = ref<HTMLVideoElement | null>(null)
 const camaraActiva = ref(false)
-const soportaCamara = typeof window !== 'undefined' && 'BarcodeDetector' in window
+const estadoCamara = ref('')
+const soportaCamara = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
 let flujo: MediaStream | null = null
-let temporizador = 0
+let cuadro = 0
+let ultimo = 0
+const lienzo = typeof document !== 'undefined' ? document.createElement('canvas') : null
+type Detector = { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> }
+let detector: Detector | null = null
+
 async function encenderCamara() {
   try {
-    flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+    estadoCamara.value = 'Pidiendo permiso para usar la cámara…'
+    flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false })
     camaraActiva.value = true
-    await new Promise((r) => setTimeout(r))
-    if (video.value) { video.value.srcObject = flujo; await video.value.play() }
-    // @ts-expect-error BarcodeDetector todavía no está en los tipos de TypeScript
-    const detector = new window.BarcodeDetector({ formats: ['qr_code'] })
-    temporizador = window.setInterval(async () => {
-      if (!video.value || procesando.value) return
-      const r = await detector.detect(video.value)
-      if (r[0]?.rawValue) { apagarCamara(); validar(String(r[0].rawValue)) }
-    }, 400)
-  } catch {
-    avisar('No se pudo usar la cámara. Escribe el código de la credencial.', 'info')
+    await nextTick()
+    if (!video.value) return apagarCamara()
+    video.value.srcObject = flujo
+    await video.value.play()
+    const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector
+    detector = BD ? new BD({ formats: ['qr_code'] }) : null
+    estadoCamara.value = 'Apunta al código QR de la credencial'
+    cuadro = requestAnimationFrame(analizar)
+  } catch (e) {
+    const nombre = (e as { name?: string })?.name
+    avisar(nombre === 'NotAllowedError' ? 'No diste permiso para usar la cámara. Puedes escribir el código.'
+      : nombre === 'NotFoundError' ? 'Este equipo no tiene cámara. Escribe el código de la credencial.'
+      : 'No se pudo abrir la cámara. Escribe el código de la credencial.', 'info', 6000)
     apagarCamara()
   }
 }
+
+async function analizar(t: number) {
+  if (!camaraActiva.value || !video.value) return
+  if (t - ultimo > 140 && video.value.readyState >= 2 && !procesando.value) {
+    ultimo = t
+    const texto = await leerCuadro(video.value)
+    if (texto) {
+      const cod = texto.toUpperCase().match(/CR-[A-Z0-9]{9}/)?.[0]
+      if (cod) {
+        navigator.vibrate?.(120)
+        apagarCamara()
+        validar(cod)
+        return
+      }
+      estadoCamara.value = 'Ese QR no es de una credencial de RutasVenezuela'
+    }
+  }
+  cuadro = requestAnimationFrame(analizar)
+}
+
+async function leerCuadro(v: HTMLVideoElement): Promise<string | null> {
+  if (detector) {
+    try { return (await detector.detect(v))[0]?.rawValue ?? null } catch { detector = null }
+  }
+  if (!lienzo) return null
+  // se reduce el cuadro a 640 px de ancho: suficiente para leer el QR y mucho más rápido
+  const escala = Math.min(1, 640 / v.videoWidth)
+  const w = Math.round(v.videoWidth * escala), h = Math.round(v.videoHeight * escala)
+  lienzo.width = w
+  lienzo.height = h
+  const ctx = lienzo.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return null
+  ctx.drawImage(v, 0, 0, w, h)
+  const img = ctx.getImageData(0, 0, w, h)
+  return jsQR(img.data, w, h, { inversionAttempts: 'dontInvert' })?.data ?? null
+}
+
 function apagarCamara() {
-  clearInterval(temporizador)
+  cancelAnimationFrame(cuadro)
   flujo?.getTracks().forEach((t) => t.stop())
   flujo = null
   camaraActiva.value = false
+  estadoCamara.value = ''
 }
 onBeforeUnmount(apagarCamara)
 
@@ -132,16 +184,17 @@ const TONO_EST: Record<string, string> = { emitido: 'azul', canjeado: 'verde', c
     <section class="tarjeta">
       <h2>Escanear</h2>
       <small class="sub">Con la cámara del equipo o un lector de códigos.</small>
-      <div class="visor">
-        <span class="chip-cam"><span class="punto-verde" />Cámara del equipo</span>
+      <div class="visor" :class="{ viva: camaraActiva }">
+        <span class="chip-cam"><span class="punto-verde" :class="{ apagado: !camaraActiva }" />{{ camaraActiva ? 'Cámara encendida' : 'Cámara del equipo' }}</span>
         <video v-show="camaraActiva" ref="video" muted playsinline />
         <svg v-if="!camaraActiva" class="qr-fantasma" viewBox="0 0 21 21" aria-hidden="true">
           <path d="M0 0h7v7H0zM1 1v5h5V1zM2 2h3v3H2zM14 0h7v7h-7zM15 1v5h5V1zM16 2h3v3h-3zM0 14h7v7H0zM1 15v5h5v-5zM2 16h3v3H2zM9 1h1v2H9zM11 0h2v1h-2zM8 4h2v2H8zM11 3h1v3h-1zM9 8h3v1H9zM13 9h2v2h-2zM8 10h2v3H8zM16 9h1v3h-1zM18 8h3v1h-3zM10 14h3v1h-3zM14 13h1v4h-1zM9 16h2v2H9zM12 17h2v3h-2zM16 15h3v1h-3zM17 17h2v2h-2zM19 19h2v2h-2zM15 19h1v2h-1z" fill="#cfd7f5" />
         </svg>
         <span class="esquinas" aria-hidden="true"><i /><i /><i /><i /></span>
         <span class="linea" aria-hidden="true" />
-        <button v-if="soportaCamara" class="boton secundario btn-cam" @click="camaraActiva ? apagarCamara() : encenderCamara()">
-          <Icono nombre="camara" :tam="14" />{{ camaraActiva ? 'Apagar cámara' : 'Usar cámara' }}
+        <span v-if="estadoCamara" class="estado-cam">{{ estadoCamara }}</span>
+        <button v-if="soportaCamara" class="boton btn-cam" :class="camaraActiva ? 'secundario' : 'oro'" @click="camaraActiva ? apagarCamara() : encenderCamara()">
+          <Icono nombre="camara" :tam="14" />{{ camaraActiva ? 'Apagar cámara' : 'Escanear con la cámara' }}
         </button>
       </div>
       <form class="pila" @submit.prevent="validar()">
@@ -260,7 +313,11 @@ const TONO_EST: Record<string, string> = { emitido: 'azul', canjeado: 'verde', c
 .linea { position: absolute; left: calc(50% - 64px); width: 128px; height: 2px; background: #f2b705; box-shadow: 0 0 10px #f2b705; animation: barrido 2.4s ease-in-out infinite alternate; top: 44px; }
 @keyframes barrido { to { top: 154px; } }
 @media (prefers-reduced-motion: reduce) { .linea { animation: none; top: 99px; } }
-.btn-cam { position: absolute; bottom: 10px; right: 10px; z-index: 1; padding: 5px 10px; font-size: 12px; }
+.btn-cam { position: absolute; bottom: 10px; right: 10px; z-index: 2; padding: 6px 11px; font-size: 12px; }
+.visor.viva { height: 260px; }
+.visor.viva .linea { animation-duration: 1.6s; }
+.punto-verde.apagado { background: #94a3b8; }
+.estado-cam { position: absolute; left: 10px; bottom: 12px; z-index: 2; max-width: 55%; font-size: 11.5px; color: #fff; background: rgba(0,0,0,.45); padding: 4px 9px; border-radius: 8px; }
 .flex1 { flex: 1; }
 .resultado { display: flex; flex-direction: column; gap: 14px; }
 .resultado.bien { border-color: #bfe5cc; }
