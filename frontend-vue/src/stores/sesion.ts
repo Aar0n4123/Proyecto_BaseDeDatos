@@ -1,13 +1,21 @@
-// Sesión del usuario conectado · Autoría: Nadibeth Buiz
+// Sesión del usuario conectado · Autoría: Nadibeth Buiz (base) / Aaron Rojas (JWT + roles admin y auditor)
 // Por defecto se guarda en sessionStorage (dura mientras la pestaña esté abierta).
 // Con «Recordarme» se guarda en localStorage y sobrevive a cerrar el navegador.
 import { reactive, computed } from 'vue'
 
-export type TipoActor = 'visitante' | 'guia' | 'comercio' | 'institucion' | 'funcionario'
+export type TipoActor =
+  | 'visitante'
+  | 'guia'
+  | 'comercio'
+  | 'institucion'
+  | 'funcionario'
+  | 'admin'
+  | 'auditor'
 
 export interface Usuario {
   idUsuario: number
   tipoActor: TipoActor
+  rolBd: string
   identificador: string
   nombre: string
   /** JWT firmado por el backend (Capa 1 de seguridad, Aaron Rojas) y su vencimiento (segundos Unix). */
@@ -45,9 +53,11 @@ export const sesion = {
   },
   /** Recibe la respuesta del backend (columnas en minúscula, como las devuelve PostgreSQL). */
   iniciar(r: Record<string, unknown>, recordar = false) {
+    const tipo = String(r.tipoactor) as TipoActor
     estado.usuario = {
       idUsuario: Number(r.idusuario),
-      tipoActor: String(r.tipoactor) as TipoActor,
+      tipoActor: tipo,
+      rolBd: String(r.rolbd ?? `rol_${tipo}`),
       identificador: String(r.identificador),
       nombre: String(r.nombre),
       token: String(r.token ?? ''),
@@ -89,4 +99,6 @@ export const NOMBRE_ACTOR: Record<TipoActor, string> = {
   comercio: 'Comercio',
   institucion: 'Institución',
   funcionario: 'Funcionario público',
+  admin: 'Administrador',
+  auditor: 'Auditor de seguridad',
 }

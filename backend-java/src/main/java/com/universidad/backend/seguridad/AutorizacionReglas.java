@@ -28,6 +28,13 @@ public final class AutorizacionReglas {
     private static final Pattern VISTA_C        = Pattern.compile("^/api/c/vistas/([^/]+)$");
     private static final Pattern REPORTE_C      = Pattern.compile("^/api/c/reportes/([^/]+)(?:/.*)?$");
 
+    private static final Pattern INCIDENCIA_B_ACC = Pattern.compile("^/api/incidencias/\\d+/(confirmar|descartar|prorroga|prorrogas|cerrar)$");
+    private static final Pattern NOTIF_B_LEER     = Pattern.compile("^/api/notificaciones/(?:leer-todas|\\d+/leer)$");
+
+    private static final String[] ROLES_OPERATIVOS = {
+            "admin", "visitante", "guia", "comercio", "institucion", "funcionario"
+    };
+
     private AutorizacionReglas() { }
 
     public static boolean esPublica(HttpServletRequest req) {
@@ -68,8 +75,140 @@ public final class AutorizacionReglas {
             return;
         }
 
-        // Endpoints futuros de Módulo A y Módulo B: exigen sesión válida (nunca auditor).
-        // Cada controlador de A y B afina sus reglas específicas y PostgreSQL aplica SET ROLE + RLS.
+        // Endpoints del Módulo B (/api/b/** y alias directos /api/red-vial, /api/paradas, /api/rutas,
+        // /api/incidencias, /api/notificaciones, /api/consultas, /api/reportes)
+        String rutaNormalizada = ruta.startsWith("/api/b/")
+                ? "/api/" + ruta.substring("/api/b/".length())
+                : ruta;
+        if (esRutaModuloB(rutaNormalizada)) {
+            verificarModuloB(req, metodo, rutaNormalizada, s);
+            return;
+        }
+
+        // Endpoints futuros de Módulo A: exigen sesión válida (nunca auditor) y PostgreSQL aplica SET ROLE + RLS.
+    }
+
+    private static boolean esRutaModuloB(String ruta) {
+        return coincidePrefijo(ruta, "/api/red-vial")
+                || coincidePrefijo(ruta, "/api/paradas")
+                || coincidePrefijo(ruta, "/api/rutas")
+                || coincidePrefijo(ruta, "/api/incidencias")
+                || coincidePrefijo(ruta, "/api/notificaciones")
+                || coincidePrefijo(ruta, "/api/consultas")
+                || coincidePrefijo(ruta, "/api/reportes")
+                || "/api/catalogos".equals(ruta);
+    }
+
+    private static boolean coincidePrefijo(String ruta, String prefijo) {
+        return ruta.equals(prefijo) || ruta.startsWith(prefijo + "/");
+    }
+
+    private static void verificarModuloB(HttpServletRequest req, String metodo, String ruta, SesionActual s) {
+        // 1. REQ-B-01 · Red vial (nodos, vías y tramos): lectura general, escritura exclusiva de admin
+        if (coincidePrefijo(ruta, "/api/red-vial")) {
+            if ("GET".equals(metodo)) {
+                exigirRol(s, "No tienes permiso para consultar la red vial.", ROLES_OPERATIVOS);
+            } else if ("POST".equals(metodo) || "PUT".equals(metodo) || "DELETE".equals(metodo)) {
+                exigirRol(s, "REQ-B-01: solo el administrador puede crear, modificar o eliminar elementos de la red vial.", "admin");
+            } else {
+                throw ErrorSeguridad.prohibido("Operación no permitida sobre la red vial.");
+            }
+            return;
+        }
+
+        // 2. REQ-B-02 · Paradas de transporte: lectura general, escritura exclusiva de admin
+        if (coincidePrefijo(ruta, "/api/paradas")) {
+            if ("GET".equals(metodo)) {
+                exigirRol(s, "No tienes permiso para consultar paradas de transporte.", ROLES_OPERATIVOS);
+            } else if ("POST".equals(metodo) || "PUT".equals(metodo) || "DELETE".equals(metodo)) {
+                exigirRol(s, "REQ-B-02: solo el administrador puede crear, modificar o eliminar paradas de transporte.", "admin");
+            } else {
+                throw ErrorSeguridad.prohibido("Operación no permitida sobre paradas.");
+            }
+            return;
+        }
+
+        // 3. REQ-B-03..05, VA-B-02 y VA-B-03 · Rutas fijas, rutas dinámicas, etapas y calculadora
+        if (coincidePrefijo(ruta, "/api/rutas")) {
+            if ("GET".equals(metodo)) {
+                exigirRol(s, "No tienes permiso para consultar rutas.", ROLES_OPERATIVOS);
+                return;
+            }
+            if ("/api/rutas/fijas".equals(ruta) && ("POST".equals(metodo) || "PUT".equals(metodo) || "DELETE".equals(metodo))) {
+                exigirRol(s, "REQ-B-03: solo el administrador puede crear, modificar o eliminar rutas fijas.", "admin");
+                return;
+            }
+            if ("/api/rutas/dinamicas".equals(ruta) && ("POST".equals(metodo) || "PUT".equals(metodo) || "DELETE".equals(metodo))) {
+                exigirRol(s, "REQ-B-04: solo un visitante puede crear, modificar o eliminar sus rutas dinámicas.", "visitante");
+                return;
+            }
+            if ("/api/rutas/etapas".equals(ruta) && "PUT".equals(metodo)) {
+                exigirRol(s, "REQ-B-05: solo el administrador (en rutas fijas) o el visitante creador (en sus rutas dinámicas) pueden editar etapas.",
+                        "admin", "visitante");
+                return;
+            }
+            throw ErrorSeguridad.prohibido("Operación no permitida sobre rutas.");
+        }
+
+        // 4. REQ-B-06..08 · Incidencias, gestión y prórrogas (sin borrado físico)
+        if (coincidePrefijo(ruta, "/api/incidencias")) {
+            if ("DELETE".equals(metodo)) {
+                throw ErrorSeguridad.prohibido("REQ-B-06 / REQ-B-08: el historial de incidencias y prórrogas no admite eliminación física.");
+            }
+            if ("GET".equals(metodo)) {
+                exigirRol(s, "No tienes permiso para consultar incidencias.", ROLES_OPERATIVOS);
+                return;
+            }
+            if ("POST".equals(metodo) && "/api/incidencias".equals(ruta)) {
+                exigirRol(s, "RR-B-10: solo visitantes, guías y funcionarios pueden reportar incidencias.",
+                        "visitante", "guia", "funcionario");
+                return;
+            }
+            if ("POST".equals(metodo) && INCIDENCIA_B_ACC.matcher(ruta).matches()) {
+                exigirRol(s, "REQ-B-07 / REQ-B-08: solo los funcionarios pueden validar, descartar, prorrogar o cerrar incidencias.",
+                        "funcionario");
+                return;
+            }
+            throw ErrorSeguridad.prohibido("Operación no autorizada sobre incidencias.");
+        }
+
+        // 5. VA-B-01 · Notificaciones por usuario (verifica titularidad si se envía idUsuario)
+        if (coincidePrefijo(ruta, "/api/notificaciones")) {
+            exigirRol(s, "No tienes permiso para acceder al centro de notificaciones.", ROLES_OPERATIVOS);
+            String idParam = req.getParameter("idUsuario");
+            if (idParam != null && !idParam.isBlank()) {
+                try {
+                    exigirMismoId(s, Integer.parseInt(idParam.trim()));
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("El parámetro «idUsuario» debe ser numérico.");
+                }
+            }
+            if ("GET".equals(metodo) && ("/api/notificaciones".equals(ruta) || "/api/notificaciones/resumen".equals(ruta))) {
+                return;
+            }
+            if (("POST".equals(metodo) || "PUT".equals(metodo)) && NOTIF_B_LEER.matcher(ruta).matches()) {
+                return;
+            }
+            throw ErrorSeguridad.prohibido("Operación no permitida sobre notificaciones.");
+        }
+
+        // 6. CON-02, CON-03, CON-06 y catálogos del Módulo B (solo lectura)
+        if (coincidePrefijo(ruta, "/api/consultas") || "/api/catalogos".equals(ruta)) {
+            if (!"GET".equals(metodo)) {
+                throw ErrorSeguridad.prohibido("Las consultas y catálogos del Módulo B son de solo lectura.");
+            }
+            exigirRol(s, "No tienes permiso para ejecutar consultas del Módulo B.", ROLES_OPERATIVOS);
+            return;
+        }
+
+        // 7. REP-B-01..04 · Reportes estratégicos del Módulo B (solo lectura para roles autorizados)
+        if (coincidePrefijo(ruta, "/api/reportes")) {
+            if (!"GET".equals(metodo)) {
+                throw ErrorSeguridad.prohibido("Los reportes estratégicos del Módulo B son de solo lectura.");
+            }
+            exigirRol(s, "Los reportes estratégicos del Módulo B están restringidos a administrador, instituciones, funcionarios y guías.",
+                    "admin", "institucion", "funcionario", "guia");
+        }
     }
 
     private static void verificarModuloC(String metodo, String ruta, SesionActual s) {

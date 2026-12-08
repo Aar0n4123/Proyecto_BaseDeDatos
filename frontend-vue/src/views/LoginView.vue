@@ -22,6 +22,11 @@ const TIPOS: { valor: TipoActor; titulo: string; icono: string }[] = [
   { valor: 'funcionario', titulo: 'Funcionario', icono: 'documento' },
 ]
 
+const TIPOS_INTERNOS: { valor: TipoActor; titulo: string; icono: string }[] = [
+  { valor: 'admin', titulo: 'Administrador', icono: 'escudo' },
+  { valor: 'auditor', titulo: 'Auditor', icono: 'vista' },
+]
+
 const RECORDADO = 'rutasvenezuela.recordado'
 const form = reactive({ tipo: 'visitante' as TipoActor, tipoDocumento: 'cédula', id1: '', id2: '', clave: '', recordar: false })
 const verClave = ref(false)
@@ -50,6 +55,8 @@ const etiquetas = computed(() => ({
   comercio: { id1: 'RIF del comercio', ph1: 'J-40123456-7' },
   institucion: { id1: 'RIF de la institución', ph1: 'G-20003456-1' },
   funcionario: { id1: 'Cédula', ph1: 'V-19456321' },
+  admin: { id1: 'Usuario administrador', ph1: 'admin' },
+  auditor: { id1: 'Usuario auditor', ph1: 'auditor' },
 }[form.tipo] as { id1: string; ph1: string; id2?: string; ph2?: string }))
 
 /** Acepta la cédula con o sin «V-», como la escribe la gente. */
@@ -67,6 +74,9 @@ async function entrar() {
     id1 = form.tipoDocumento
   } else if (form.tipo === 'funcionario') {
     id1 = normalizarCedula(form.id1)
+  } else if (form.tipo === 'admin' || form.tipo === 'auditor') {
+    id1 = id1.toLowerCase()
+    id2 = null
   } else {
     id1 = id1.toUpperCase()
     id2 = id2 ? id2.toUpperCase() : null
@@ -189,17 +199,23 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointermove', alMoverPuntero)
 })
 
-// Solo en desarrollo: rellena una cuenta de prueba de 05b (contraseña Rutas2026) para la demostración.
+// Solo en desarrollo: rellena una cuenta de prueba (05b / 07_seguridad) para la demostración.
 const desarrollo = import.meta.env.DEV
-const PRUEBA: Record<TipoActor, [string, string]> = {
-  visitante: ['18765432', ''], guia: ['RTN-0100231', 'LIC-DC-0451'], comercio: ['J-40123456-7', ''],
-  institucion: ['G-20003456-1', ''], funcionario: ['V-19456321', ''],
+const PRUEBA: Record<TipoActor, [string, string, string]> = {
+  visitante: ['18765432', '', 'Rutas2026'],
+  guia: ['RTN-0100231', 'LIC-DC-0451', 'Rutas2026'],
+  comercio: ['J-40123456-7', '', 'Rutas2026'],
+  institucion: ['G-20003456-1', '', 'Rutas2026'],
+  funcionario: ['V-19456321', '', 'Rutas2026'],
+  admin: ['admin', '', 'AdminRutas2026'],
+  auditor: ['auditor', '', 'AuditorRutas2026'],
 }
 function usarPrueba() {
-  const [a, b] = PRUEBA[form.tipo]
+  const [a, b, c] = PRUEBA[form.tipo]
   form.tipoDocumento = 'cédula'
-  form.id1 = a; form.id2 = b; form.clave = 'Rutas2026'
+  form.id1 = a; form.id2 = b; form.clave = c
 }
+const tituloTipoActual = computed(() => [...TIPOS, ...TIPOS_INTERNOS].find((t) => t.valor === form.tipo)?.titulo ?? '')
 const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
 </script>
 
@@ -371,6 +387,15 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
           </button>
         </div>
 
+        <div class="internos" role="radiogroup" aria-label="Acceso administrativo y auditoría">
+          <span class="internos-etq"><Icono nombre="candado" :tam="13" />Acceso interno:</span>
+          <button v-for="t in TIPOS_INTERNOS" :key="t.valor" type="button" role="radio" :aria-checked="form.tipo === t.valor"
+                  class="interno-btn" :class="{ activo: form.tipo === t.valor }" @click="form.tipo = t.valor">
+            <Icono :nombre="t.icono" :tam="14" />
+            <span>{{ t.titulo }}</span>
+          </button>
+        </div>
+
         <div class="fila-login" :class="{ doble: form.tipo === 'visitante' || form.tipo === 'guia' }">
           <div v-if="form.tipo === 'visitante'" class="campo">
             <label for="tdoc">Tipo de documento</label>
@@ -421,7 +446,7 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
         </div>
 
         <p class="crear">¿Primera vez en RutasVenezuela? <RouterLink to="/registro">Crea tu cuenta</RouterLink></p>
-        <button v-if="desarrollo" type="button" class="enlace prueba" @click="usarPrueba">Usar cuenta de prueba ({{ TIPOS.find((t) => t.valor === form.tipo)?.titulo }})</button>
+        <button v-if="desarrollo" type="button" class="enlace prueba" @click="usarPrueba">Usar cuenta de prueba ({{ tituloTipoActual }})</button>
       </form>
       <p class="hecho">Hecho en Venezuela · 2026</p>
     </section>
@@ -503,6 +528,12 @@ const fmt = (n?: number) => (n ?? 0).toLocaleString('es-VE')
   background: #fff; cursor: pointer; font-size: 11px; font-weight: 600; color: var(--texto-2); transition: all .15s; }
 .tipo:hover { border-color: #9fb0e0; background: #f7f9ff; }
 .tipo.activo { background: var(--primario); border-color: var(--primario); color: #fff; box-shadow: 0 6px 16px rgba(30, 58, 138, .25); }
+.internos { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: -4px; }
+.internos-etq { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--tenue); font-weight: 600; margin-right: 2px; }
+.interno-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--borde-fuerte);
+  background: #f8f9fc; cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--texto-2); transition: all .15s; }
+.interno-btn:hover { border-color: #9fb0e0; background: #eef3ff; }
+.interno-btn.activo { background: var(--marino-900); border-color: var(--marino-900); color: #fff; }
 .fila-login { display: grid; gap: 12px; }
 .fila-login.doble { grid-template-columns: 1fr 1.25fr; }
 .ojo { background: transparent; border: 0; cursor: pointer; padding: 4px; color: var(--tenue); display: grid; }

@@ -944,6 +944,9 @@ ALTER FUNCTION fn_impacto_y_notificacion_incidencia()     SECURITY DEFINER SET s
 ALTER FUNCTION fn_incidencia_post_insert()                SECURITY DEFINER SET search_path = public, extensions;
 ALTER FUNCTION fn_cerrar_incidencia_gestiona()            SECURITY DEFINER SET search_path = public, extensions;
 ALTER FUNCTION fn_gestiona_activar_incidencia()           SECURITY DEFINER SET search_path = public, extensions;
+-- CON-04 expone únicamente reseñas públicas (sin documento, teléfono ni datos médicos);
+-- SECURITY DEFINER permite que cualquier actor lea reseñas de una ruta respetando RLS en evaluacion/visitante.
+ALTER FUNCTION fn_con04_valoraciones_ruta(TEXT, TEXT, TEXT) SECURITY DEFINER SET search_path = public, extensions;
 
 
 -- ############################################################################
@@ -1021,6 +1024,9 @@ GRANT USAGE, SELECT ON SEQUENCE notificacion_idnotificacion_seq TO rol_admin;
 
 -- Vistas y reportes para rol_admin
 GRANT SELECT ON
+    v_evaluacion_verificada,
+    v_rep_a01_conservacion_hitos, v_rep_a02_ranking_evaluaciones,
+    v_rep_a03_afluencia_visitas, v_rep_a04_eventos_region_mes, v_rep_a05_recorridos_rutas,
     v_tramo_con_desnivel, v_parada_estado, v_ruta_resumen, v_incidencia_detalle,
     v_rep_b01_incidencias_region, v_rep_b02_transitabilidad_tramos,
     v_rep_b03_estado_paradas, v_rep_b04_demanda_rutas,
@@ -1036,6 +1042,12 @@ GRANT EXECUTE ON FUNCTION
     fn_app_id_usuario(), fn_app_tipo_actor(), fn_app_identificador(),
     fn_dia_semana(TIMESTAMP), fn_tipo_actor(INTEGER), fn_nombre_actor(INTEGER),
     fn_distancia_haversine_m(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION),
+    fn_con01_ficha_hito(TEXT, TEXT, TEXT, TEXT),
+    fn_con04_valoraciones_ruta(TEXT, TEXT, TEXT),
+    fn_con05_recursos_ra_cercanos(DOUBLE PRECISION, DOUBLE PRECISION, NUMERIC, NUMERIC),
+    fn_vaa02_eventos_territorio(TEXT, TEXT),
+    fn_vaa03_buscar_hitos_disponibles(TEXT, TEXT, BOOLEAN),
+    fn_vaa04_historial_visitante(TEXT, TEXT),
     fn_con02_rutas_por_categoria_territorio(TEXT, TEXT, TEXT),
     fn_con03_servicios_en_ruta(TEXT, TEXT, TEXT, TEXT, NUMERIC, INTEGER),
     fn_con06_paradas_y_estado_vial_ruta(TEXT, TEXT, TEXT, BOOLEAN),
@@ -1102,6 +1114,7 @@ GRANT UPDATE (EstatusLectura) ON notificacion TO rol_visitante;
 
 -- Vistas y funciones permitidas para rol_visitante
 GRANT SELECT ON
+    v_evaluacion_verificada,
     v_tramo_con_desnivel, v_parada_estado, v_ruta_resumen,
     v_visitante_perfil, v_guia_ficha, v_comercio_ficha,
     v_servicio_oferente, v_experiencia_detalle, v_credencial_detalle,
@@ -1115,6 +1128,12 @@ GRANT EXECUTE ON FUNCTION
     fn_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_emitir_credencial(TEXT, TEXT, TIMESTAMP, INTEGER, TEXT, TEXT, TEXT, TEXT, TEXT),
     fn_distancia_haversine_m(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION),
+    fn_con01_ficha_hito(TEXT, TEXT, TEXT, TEXT),
+    fn_con04_valoraciones_ruta(TEXT, TEXT, TEXT),
+    fn_con05_recursos_ra_cercanos(DOUBLE PRECISION, DOUBLE PRECISION, NUMERIC, NUMERIC),
+    fn_vaa02_eventos_territorio(TEXT, TEXT),
+    fn_vaa03_buscar_hitos_disponibles(TEXT, TEXT, BOOLEAN),
+    fn_vaa04_historial_visitante(TEXT, TEXT),
     fn_con02_rutas_por_categoria_territorio(TEXT, TEXT, TEXT),
     fn_con03_servicios_en_ruta(TEXT, TEXT, TEXT, TEXT, NUMERIC, INTEGER),
     fn_con06_paradas_y_estado_vial_ruta(TEXT, TEXT, TEXT, BOOLEAN),
@@ -1169,6 +1188,8 @@ GRANT UPDATE (EstatusLectura) ON notificacion TO rol_guia;
 
 -- Vistas y reportes permitidos para rol_guia
 GRANT SELECT ON
+    v_rep_a01_conservacion_hitos, v_rep_a02_ranking_evaluaciones,
+    v_rep_a03_afluencia_visitas, v_rep_a04_eventos_region_mes, v_rep_a05_recorridos_rutas,
     v_tramo_con_desnivel, v_parada_estado, v_ruta_resumen,
     v_rep_b01_incidencias_region, v_rep_b02_transitabilidad_tramos,
     v_rep_b03_estado_paradas, v_rep_b04_demanda_rutas,
@@ -1185,6 +1206,11 @@ GRANT EXECUTE ON FUNCTION
     fn_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_canjear_credencial(TEXT, INTEGER, TIMESTAMP),
     fn_distancia_haversine_m(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION),
+    fn_con01_ficha_hito(TEXT, TEXT, TEXT, TEXT),
+    fn_con04_valoraciones_ruta(TEXT, TEXT, TEXT),
+    fn_con05_recursos_ra_cercanos(DOUBLE PRECISION, DOUBLE PRECISION, NUMERIC, NUMERIC),
+    fn_vaa02_eventos_territorio(TEXT, TEXT),
+    fn_vaa03_buscar_hitos_disponibles(TEXT, TEXT, BOOLEAN),
     fn_con02_rutas_por_categoria_territorio(TEXT, TEXT, TEXT),
     fn_con03_servicios_en_ruta(TEXT, TEXT, TEXT, TEXT, NUMERIC, INTEGER),
     fn_con06_paradas_y_estado_vial_ruta(TEXT, TEXT, TEXT, BOOLEAN),
@@ -1247,6 +1273,11 @@ GRANT EXECUTE ON FUNCTION
     fn_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_canjear_credencial(TEXT, INTEGER, TIMESTAMP),
     fn_distancia_haversine_m(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION),
+    fn_con01_ficha_hito(TEXT, TEXT, TEXT, TEXT),
+    fn_con04_valoraciones_ruta(TEXT, TEXT, TEXT),
+    fn_con05_recursos_ra_cercanos(DOUBLE PRECISION, DOUBLE PRECISION, NUMERIC, NUMERIC),
+    fn_vaa02_eventos_territorio(TEXT, TEXT),
+    fn_vaa03_buscar_hitos_disponibles(TEXT, TEXT, BOOLEAN),
     fn_con02_rutas_por_categoria_territorio(TEXT, TEXT, TEXT),
     fn_con03_servicios_en_ruta(TEXT, TEXT, TEXT, TEXT, NUMERIC, INTEGER),
     fn_con06_paradas_y_estado_vial_ruta(TEXT, TEXT, TEXT, BOOLEAN),
@@ -1298,6 +1329,9 @@ GRANT UPDATE (EstatusLectura) ON notificacion TO rol_institucion;
 
 -- Vistas y reportes permitidos para rol_institucion
 GRANT SELECT ON
+    v_evaluacion_verificada,
+    v_rep_a01_conservacion_hitos, v_rep_a02_ranking_evaluaciones,
+    v_rep_a03_afluencia_visitas, v_rep_a04_eventos_region_mes, v_rep_a05_recorridos_rutas,
     v_tramo_con_desnivel, v_parada_estado, v_ruta_resumen, v_incidencia_detalle,
     v_rep_b01_incidencias_region, v_rep_b02_transitabilidad_tramos,
     v_rep_b03_estado_paradas, v_rep_b04_demanda_rutas,
@@ -1317,6 +1351,12 @@ GRANT EXECUTE ON FUNCTION
     fn_seg_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_distancia_haversine_m(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION),
+    fn_con01_ficha_hito(TEXT, TEXT, TEXT, TEXT),
+    fn_con04_valoraciones_ruta(TEXT, TEXT, TEXT),
+    fn_con05_recursos_ra_cercanos(DOUBLE PRECISION, DOUBLE PRECISION, NUMERIC, NUMERIC),
+    fn_vaa02_eventos_territorio(TEXT, TEXT),
+    fn_vaa03_buscar_hitos_disponibles(TEXT, TEXT, BOOLEAN),
+    fn_vaa04_historial_visitante(TEXT, TEXT),
     fn_con02_rutas_por_categoria_territorio(TEXT, TEXT, TEXT),
     fn_con03_servicios_en_ruta(TEXT, TEXT, TEXT, TEXT, NUMERIC, INTEGER),
     fn_con06_paradas_y_estado_vial_ruta(TEXT, TEXT, TEXT, BOOLEAN),
@@ -1383,6 +1423,11 @@ GRANT EXECUTE ON FUNCTION
     fn_seg_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_distancia_haversine_m(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION),
+    fn_con01_ficha_hito(TEXT, TEXT, TEXT, TEXT),
+    fn_con04_valoraciones_ruta(TEXT, TEXT, TEXT),
+    fn_con05_recursos_ra_cercanos(DOUBLE PRECISION, DOUBLE PRECISION, NUMERIC, NUMERIC),
+    fn_vaa02_eventos_territorio(TEXT, TEXT),
+    fn_vaa03_buscar_hitos_disponibles(TEXT, TEXT, BOOLEAN),
     fn_con02_rutas_por_categoria_territorio(TEXT, TEXT, TEXT),
     fn_con03_servicios_en_ruta(TEXT, TEXT, TEXT, TEXT, NUMERIC, INTEGER),
     fn_con06_paradas_y_estado_vial_ruta(TEXT, TEXT, TEXT, BOOLEAN),
@@ -1403,9 +1448,10 @@ TO rol_funcionario;
 
 -- 7.1 Activar security_invoker en vistas de detalle y reportes por propietario
 -- (PostgreSQL 15+/17: las vistas respetan los permisos y RLS del rol que consulta).
--- Las vistas agregadas públicas (v_rep_c03_desempeno_guias, v_hito_con_entrada,
--- v_rep_b04_demanda_rutas) mantienen propietario para agregar métricas sin exponer
--- filas individuales de otros visitantes.
+-- Las vistas agregadas públicas (v_rep_a01..a05, v_rep_b04_demanda_rutas,
+-- v_rep_c03_desempeno_guias, v_hito_con_entrada) mantienen propietario para agregar
+-- métricas sin exponer filas individuales de otros visitantes.
+ALTER VIEW v_evaluacion_verificada        SET (security_invoker = true);
 ALTER VIEW v_usuario_actor                SET (security_invoker = true);
 ALTER VIEW v_visitante_perfil             SET (security_invoker = true);
 ALTER VIEW v_comercio_ficha               SET (security_invoker = true);
