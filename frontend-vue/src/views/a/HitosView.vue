@@ -18,6 +18,8 @@ const esAdmin = computed(() => sesion.usuario?.tipoActor === 'admin')
 
 const hitos = ref<Fila[]>([])
 const parroquias = ref<Fila[]>([])
+const categorias = ref<string[]>([])
+const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
 const filtroEstado = ref('')
 const filtroOperativo = ref('')
 const cargando = ref(true)
@@ -35,6 +37,7 @@ async function cargar() {
     const [h, c] = await Promise.all([http.get('/a/hitos'), http.get('/a/catalogos')])
     hitos.value = h.data
     parroquias.value = c.data.parroquias
+    categorias.value = c.data.categorias ?? []
   } catch (e) { avisar(mensajeError(e), 'error') } finally { cargando.value = false }
 }
 onMounted(cargar)
@@ -48,12 +51,14 @@ const cuenta = (eo: string) => hitos.value.filter((h) => h.estadooperativo === e
 const ficha = ref<Fila | null>(null)
 const ra = ref<Fila[]>([])
 const radio = ref(500)
+const buscado = ref<number | null>(null)
 const params = (h: Fila) => ({ estado: h.estado, municipio: h.municipio, parroquia: h.parroquia, hito: h.hito })
 
 async function verFicha(h: Fila) {
   try {
     const r = await http.get('/a/hitos/ficha', { params: params(h) })
     ficha.value = { ...h, ...(r.data[0] ?? {}) }
+    buscado.value = null
     await buscarRA()
   } catch (e) { avisar(mensajeError(e), 'error') }
 }
@@ -62,6 +67,7 @@ async function buscarRA() {
   try {
     ra.value = (await http.get('/a/ra-cercanos', { params: {
       latitud: ficha.value.latitud, longitud: ficha.value.longitud, elevacion: ficha.value.elevacion, radio: radio.value } })).data
+    buscado.value = radio.value
   } catch (e) { avisar(mensajeError(e), 'error') }
 }
 const columnasRA: Columna[] = [
@@ -76,7 +82,8 @@ const columnasRA: Columna[] = [
 const modal = ref<'nuevo' | 'editar' | null>(null)
 const guardando = ref(false)
 const vacio = () => ({ estado: '', municipio: '', parroquia: '', hito: '', descripcion: '', estadoOperativo: 'disponible',
-  libreAcceso: true, latitud: 10.5, longitud: -66.9, elevacion: 900, alturaEnEstructura: null as number | null })
+  libreAcceso: true, latitud: 10.5, longitud: -66.9, elevacion: 900, alturaEnEstructura: null as number | null,
+  categorias: [] as string[], dias: [] as string[], horaApertura: '08:00', horaCierre: '17:00' })
 const form = reactive(vacio())
 const municipios = computed(() => [...new Set(parroquias.value.filter((p) => p.estado === form.estado).map((p) => p.municipio))])
 const parroquiasDe = computed(() => parroquias.value.filter((p) => p.estado === form.estado && p.municipio === form.municipio).map((p) => p.parroquia))
@@ -86,10 +93,15 @@ function nuevo() { Object.assign(form, vacio()); modal.value = 'nuevo' }
 function editar(h: Fila) {
   Object.assign(form, { estado: h.estado, municipio: h.municipio, parroquia: h.parroquia, hito: h.hito, descripcion: h.descripcion,
     estadoOperativo: h.estadooperativo, libreAcceso: h.libreacceso, latitud: Number(h.latitud), longitud: Number(h.longitud),
-    elevacion: Number(h.elevacion), alturaEnEstructura: h.alturaenestructura != null ? Number(h.alturaenestructura) : null })
+    elevacion: Number(h.elevacion), alturaEnEstructura: h.alturaenestructura != null ? Number(h.alturaenestructura) : null,
+    categorias: String(h.categorias ?? '').split(',').map((x) => x.trim()).filter(Boolean),
+    dias: String(h.dias ?? '').split(',').filter(Boolean),
+    horaApertura: String(h.horaapertura ?? '08:00').slice(0, 5), horaCierre: String(h.horacierre ?? '17:00').slice(0, 5) })
   modal.value = 'editar'
 }
 async function guardar() {
+  if (!form.categorias.length) { avisar('RR-A-03: elige al menos una categoría.', 'error'); return }
+  if (!form.libreAcceso && !form.dias.length) { avisar('RR-A-05: si no es de libre acceso, marca los días de visita.', 'error'); return }
   guardando.value = true
   try {
     const r = modal.value === 'nuevo' ? await http.post('/a/hitos', form) : await http.put('/a/hitos', form)
@@ -155,7 +167,9 @@ async function eliminar(h: Fila) {
         <button class="boton secundario" @click="buscarRA"><Icono nombre="buscar" :tam="14" />Buscar modelos 3D</button>
       </div>
       <small class="tenue">La distancia se calcula con la fórmula de Haversine sobre latitud y longitud (sin extensiones espaciales).</small>
-      <TablaDatos :filas="ra" :columnas="columnasRA" :por-pagina="5" />
+      <p v-if="buscado !== null && ra.length" class="aviso info"><Icono nombre="camara" :tam="15" /><span>Se encontraron <b>{{ ra.length }}</b> modelos 3D a menos de {{ buscado }} m de este hito.</span></p>
+      <p v-else-if="buscado !== null" class="aviso info"><Icono nombre="info" :tam="15" /><span>No hay modelos 3D a menos de {{ buscado }} m de este hito. Prueba con un radio mayor (por ejemplo 5000 m) o con otro hito, como la Plaza Bolívar de Caracas.</span></p>
+      <TablaDatos v-if="ra.length" :filas="ra" :columnas="columnasRA" />
     </div>
   </Modal>
 
@@ -176,6 +190,18 @@ async function eliminar(h: Fila) {
         <div class="campo"><label>Estado operativo</label><select v-model="form.estadoOperativo"><option v-for="e in ESTADOS_OPERATIVOS" :key="e" :value="e">{{ capital(e) }}</option></select></div>
         <div class="campo"><label>Libre acceso</label><select v-model="form.libreAcceso"><option :value="true">Sí</option><option :value="false">No</option></select></div>
       </div>
+      <div class="campo"><label>Categorías <span class="req">*</span></label>
+        <div class="casillas"><label v-for="c in categorias" :key="c" class="casilla"><input v-model="form.categorias" type="checkbox" :value="c" />{{ c }}</label></div>
+        <span class="ayuda">RR-A-03: todo hito pertenece al menos a una categoría.</span></div>
+      <template v-if="!form.libreAcceso">
+        <div class="campo"><label>Días de visita <span class="req">*</span></label>
+          <div class="casillas"><label v-for="d in DIAS" :key="d" class="casilla"><input v-model="form.dias" type="checkbox" :value="d" />{{ capital(d) }}</label></div>
+          <span class="ayuda">RR-A-05: si no es de libre acceso, necesita horario de visita.</span></div>
+        <div class="fila-campos">
+          <div class="campo"><label>Abre</label><input v-model="form.horaApertura" type="time" required /></div>
+          <div class="campo"><label>Cierra</label><input v-model="form.horaCierre" type="time" required /></div>
+        </div>
+      </template>
       <div class="fila-campos">
         <div class="campo"><label>Latitud <span class="req">*</span></label><input v-model.number="form.latitud" type="number" step="0.000001" min="-90" max="90" required /></div>
         <div class="campo"><label>Longitud <span class="req">*</span></label><input v-model.number="form.longitud" type="number" step="0.000001" min="-180" max="180" required /></div>
@@ -197,5 +223,7 @@ async function eliminar(h: Fila) {
 .rejilla { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 18px; }
 .rejilla div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .rejilla .ancho { grid-column: 1 / -1; }
+.casillas { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.casilla { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 400; text-transform: none; }
 .rejilla b { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--tenue); }
 </style>
