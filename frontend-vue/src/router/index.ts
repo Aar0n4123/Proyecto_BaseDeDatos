@@ -45,6 +45,9 @@ const router = createRouter({
           meta: { roles: ['funcionario'], titulo: 'Bandeja de trabajo', miga: 'Bandeja', buscar: 'Buscar incidencia, hito o tramo' } },
         { path: 'c/vistas', component: () => import('@/views/c/VistasCView.vue'),
           meta: { roles: ['admin', 'institucion', 'funcionario'], titulo: 'Vistas del módulo C', miga: 'Reportes / Vistas', buscar: false } },
+        // ---------------- Módulo B · Aaron Rojas
+        { path: 'b/rutas', name: 'b-rutas', component: () => import('@/views/b/RutasView.vue'),
+          meta: { roles: ['visitante', 'admin', 'guia', 'institucion', 'comercio', 'funcionario'], titulo: 'Rutas, consultas y calculadora', miga: 'Módulo B / Rutas', buscar: 'Buscar ruta, estado, municipio o categoría' } },
         // ---------------- Seguridad y Auditoría · Aaron Rojas
         { path: 'auditoria/bitacora', name: 'bitacora', component: () => import('@/views/seguridad/BitacoraView.vue'),
           meta: { roles: ['admin', 'auditor'], titulo: 'Bitácora de auditoría', miga: 'Seguridad / Bitácora', buscar: false } },

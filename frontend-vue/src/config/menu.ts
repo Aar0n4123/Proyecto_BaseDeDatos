@@ -14,6 +14,7 @@ export interface OpcionMenu {
 
 const A = (titulo: string, clave: string, icono: string): OpcionMenu => ({ titulo, ruta: `/pendiente/${clave}`, icono, modulo: 'A', autor: 'Stephany Trias' })
 const B = (titulo: string, clave: string, icono: string): OpcionMenu => ({ titulo, ruta: `/pendiente/${clave}`, icono, modulo: 'B', autor: 'Aaron Rojas' })
+const B_OK = (titulo: string, ruta: string, icono: string): OpcionMenu => ({ titulo, ruta, icono, modulo: 'B', autor: 'Aaron Rojas' })
 const C = (titulo: string, ruta: string, icono: string): OpcionMenu => ({ titulo, ruta, icono, modulo: 'C', autor: 'Nadibeth Buiz' })
 const SEG = (titulo: string, ruta: string, icono: string): OpcionMenu => ({ titulo, ruta, icono, modulo: 'Seguridad', autor: 'Aaron Rojas' })
 const INICIO: OpcionMenu = { titulo: 'Inicio', ruta: '/', icono: 'inicio', modulo: 'General' }
@@ -22,7 +23,7 @@ const REPORTES: OpcionMenu = { titulo: 'Reportes', ruta: '/reportes', icono: 're
 export const MENU: Record<TipoActor, OpcionMenu[]> = {
   visitante: [
     A('Explorar', 'a-explorar', 'explorar'),
-    B('Buscar rutas', 'b-rutas', 'buscar'),
+    B_OK('Buscar rutas', '/b/rutas', 'buscar'),
     A('Agenda cultural', 'a-agenda', 'agenda'),
     A('Mis recorridos', 'a-recorridos', 'recorrido'),
     A('Mis visitas', 'a-visitas', 'visita'),
@@ -43,6 +44,7 @@ export const MENU: Record<TipoActor, OpcionMenu[]> = {
   ],
   guia: [
     INICIO,
+    B_OK('Rutas y consultas', '/b/rutas', 'ruta'),
     C('Servicios', '/c/servicios', 'servicios'),
     C('Experiencias', '/c/experiencias', 'experiencia'),
     C('Validar credenciales', '/c/validador', 'validar'),
@@ -53,6 +55,7 @@ export const MENU: Record<TipoActor, OpcionMenu[]> = {
     INICIO,
     A('Hitos', 'a-hitos', 'hito'),
     A('Eventos', 'a-eventos', 'eventos'),
+    B_OK('Rutas y consultas', '/b/rutas', 'ruta'),
     C('Funcionarios', '/c/funcionarios', 'funcionarios'),
     C('Servicios', '/c/servicios', 'servicios'),
     B('Incidencias', 'b-incidencias', 'incidencia'),
@@ -72,7 +75,7 @@ export const MENU: Record<TipoActor, OpcionMenu[]> = {
     A('Hitos y territorio', 'a-hitos', 'hito'),
     A('Eventos', 'a-eventos', 'eventos'),
     B('Red vial y tramos', 'b-tramos', 'tramo'),
-    B('Rutas fijas', 'b-rutas', 'ruta'),
+    B_OK('Rutas fijas', '/b/rutas', 'ruta'),
     B('Incidencias', 'b-incidencias', 'incidencia'),
     C('Vistas del módulo C', '/c/vistas', 'vista'),
     REPORTES,
@@ -101,7 +104,6 @@ export const PENDIENTES: Record<string, { titulo: string; modulo: string; autor:
   'a-valoraciones': { titulo: 'Valoraciones de hitos y rutas (REQ-A-10)', modulo: 'A', autor: 'Stephany Trias' },
   'a-hitos': { titulo: 'Hitos y ficha integral (CON-01)', modulo: 'A', autor: 'Stephany Trias' },
   'a-eventos': { titulo: 'Eventos culturales (REQ-A-06)', modulo: 'A', autor: 'Stephany Trias' },
-  'b-rutas': { titulo: 'Buscar rutas (CON-02, CON-03, CON-06)', modulo: 'B', autor: 'Aaron Rojas' },
   'b-incidencias': { titulo: 'Incidencias (REQ-B-06 a REQ-B-08)', modulo: 'B', autor: 'Aaron Rojas' },
   'b-tramos': { titulo: 'Hitos y tramos de la red vial (REQ-B-03)', modulo: 'B', autor: 'Aaron Rojas' },
 }

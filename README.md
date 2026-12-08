@@ -206,6 +206,9 @@ Proyecto_BaseDeDatos/
 ├── database/            scripts SQL en orden de ejecución (sección 3)
 ├── backend-java/
 │   └── src/main/java/com/universidad/backend/
+│       ├── modulob/     ApoyoModuloB, RedVialController, ParadaController, RutaController,
+│       │                IncidenciaController, NotificacionController, ConsultasBController,
+│       │                ReportesBController
 │       ├── moduloc/     AuthController, PublicoController, ModuloCController,
 │       │                ModuloCAccionesController, ManejadorErrores, Filas
 │       └── seguridad/   FiltroJwt, JwtServicio, AutorizacionReglas, DataSourceSeguridadConfig,
@@ -218,7 +221,7 @@ Proyecto_BaseDeDatos/
 │   ├── lib/             generador de QR y formatos
 │   ├── router/          rutas y control de acceso por rol
 │   ├── stores/          sesión y avisos
-│   └── views/           pantallas (c/ módulo C, reportes/ REP-C)
+│   └── views/           pantallas (c/ módulo C, seguridad/ bitácora, reportes/ REP-C)
 └── iniciar.bat
 ```
 
