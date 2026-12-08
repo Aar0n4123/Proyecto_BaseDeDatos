@@ -1,5 +1,5 @@
 // Tipos, helpers y validadores del Módulo B (Rutas, red vial, paradas, consultas y calculadora) · Autoría: Aaron Rojas
-import { numero } from '@/lib/formato'
+import { aFecha, numero } from '@/lib/formato'
 
 export type Fila = Record<string, unknown>
 
@@ -323,4 +323,161 @@ export function haversineMetros(lat1: number, lon1: number, lat2: number, lon2: 
     Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2
   const c = 2 * Math.asin(Math.min(1, Math.sqrt(Math.max(0, a))))
   return Math.round(6371000 * c * 100) / 100
+}
+
+// ========================================================================= Subfase 7C · Incidencias, Prórrogas y Notificaciones
+
+export interface ProrrogaItem {
+  numeroprorroga: number
+  nuevafecharesolucion: string
+  justificacion: string
+}
+
+export interface IncidenciaResumen {
+  numeroreporte: number
+  fechahoradeteccion: string
+  fechaestimadaresolucion: string
+  fecharesolucionvigente: string
+  cantidadprorrogas: number
+  narrativa: string
+  estatus: 'preliminar' | 'activo' | 'resuelto' | string
+  severidad: 'bajo' | 'medio' | 'crítico' | string
+  tipoobjeto: 'hito' | 'tramo' | string
+  objetoafectado: string
+  estadohito?: string | null
+  municipiohito?: string | null
+  parroquiahito?: string | null
+  nombrehito?: string | null
+  codigovia?: string | null
+  nombrevia?: string | null
+  numerotramo?: number | null
+  idusuarioreporta: number
+  tiporeportante?: string | null
+  nombrereportante?: string | null
+  cedulafuncionario?: string | null
+  nombregestor?: string | null
+  fechahoravalidacion?: string | null
+  fechahoracierre?: string | null
+}
+
+export interface IncidenciaDetalle extends IncidenciaResumen {
+  prorrogas: ProrrogaItem[]
+}
+
+export interface NotificacionItem {
+  idnotificacion: number
+  titulo: string
+  mensaje: string
+  fechahoraemision: string
+  tiponotificacion: 'hito_cerrado' | 'obstáculo_ruta' | 'credencial_vencida' | 'promoción_vigente' | string
+  estatuslectura: 'leído' | 'no leído' | string
+  idusuario?: number
+  tipoactor?: string | null
+  destinatario?: string | null
+}
+
+export interface NotificacionResumen {
+  total: number
+  noleidas: number
+  leidas: number
+}
+
+export const TIPOS_NOTIFICACION = [
+  { valor: 'hito_cerrado', etiqueta: 'Hito cerrado', tono: 'rojo' },
+  { valor: 'obstáculo_ruta', etiqueta: 'Obstáculo en ruta', tono: 'naranja' },
+  { valor: 'credencial_vencida', etiqueta: 'Credencial vencida', tono: 'morado' },
+  { valor: 'promoción_vigente', etiqueta: 'Promoción vigente', tono: 'verde' },
+] as const
+
+export function codigoIncidencia(numeroReporte: unknown, fechaDeteccion?: unknown): string {
+  const anio = String(fechaDeteccion ?? '').slice(0, 4) || String(new Date().getFullYear())
+  return `INC-${anio}-${String(Number(numeroReporte ?? 0)).padStart(4, '0')}`
+}
+
+export function tonoSeveridad(sev: unknown): string {
+  const s = String(sev ?? '').toLowerCase()
+  if (s === 'crítico') return 'rojo'
+  if (s === 'medio') return 'naranja'
+  if (s === 'bajo') return 'azul'
+  return ''
+}
+
+export function etiquetaSeveridad(sev: unknown): string {
+  const s = String(sev ?? '').toLowerCase()
+  if (s === 'crítico') return 'Crítico'
+  if (s === 'medio') return 'Medio'
+  if (s === 'bajo') return 'Bajo'
+  return String(sev ?? '—')
+}
+
+export function tonoEstatusIncidencia(est: unknown): string {
+  const s = String(est ?? '').toLowerCase()
+  if (s === 'preliminar') return 'morado'
+  if (s === 'activo') return 'naranja'
+  if (s === 'resuelto') return 'verde'
+  return ''
+}
+
+export function etiquetaEstatusIncidencia(est: unknown): string {
+  const s = String(est ?? '').toLowerCase()
+  if (s === 'preliminar') return 'Preliminar'
+  if (s === 'activo') return 'Activo'
+  if (s === 'resuelto') return 'Resuelto'
+  return String(est ?? '—')
+}
+
+export function etiquetaTipoActorCorto(tipo: unknown): string {
+  const mapa: Record<string, string> = {
+    visitante: 'Visitante',
+    guia: 'Guía',
+    comercio: 'Comercio',
+    institucion: 'Institución',
+    funcionario: 'Funcionario',
+    admin: 'Administrador',
+    auditor: 'Auditor',
+  }
+  const s = String(tipo ?? '').toLowerCase()
+  return mapa[s] ?? (s ? s : '—')
+}
+
+export function etiquetaTipoNotificacion(tipo: unknown): string {
+  const s = String(tipo ?? '').toLowerCase()
+  return TIPOS_NOTIFICACION.find((t) => t.valor === s)?.etiqueta ?? String(tipo ?? '—')
+}
+
+export function tonoTipoNotificacion(tipo: unknown): string {
+  const s = String(tipo ?? '').toLowerCase()
+  return TIPOS_NOTIFICACION.find((t) => t.valor === s)?.tono ?? 'azul'
+}
+
+/** Calcula estado de vencimiento respecto a FechaResolucionVigente para incidencias activas. */
+export function estadoVencimiento(fechaVigente: unknown, estatus: unknown): { texto: string; urgente: boolean; vencida: boolean } {
+  if (String(estatus ?? '').toLowerCase() !== 'activo') {
+    return { texto: '—', urgente: false, vencida: false }
+  }
+  const f = aFecha(fechaVigente)
+  if (!f) return { texto: '—', urgente: false, vencida: false }
+  const diffMs = f.getTime() - Date.now()
+  const dias = Math.ceil(diffMs / 86400000)
+  if (diffMs < 0) {
+    const atraso = Math.max(1, Math.floor(-diffMs / 86400000))
+    return { texto: `Vencida (${atraso} d)`, urgente: true, vencida: true }
+  }
+  if (dias <= 1) return { texto: dias === 0 ? 'Vence hoy' : 'Vence mañana', urgente: true, vencida: false }
+  if (dias <= 3) return { texto: `Vence en ${dias} d`, urgente: true, vencida: false }
+  return { texto: `En ${dias} d`, urgente: false, vencida: false }
+}
+
+/** Formatea una fecha/timestamp a «YYYY-MM-DDTHH:mm» para <input type="datetime-local">. */
+export function aInputDateTimeLocal(v: unknown): string {
+  const f = aFecha(v) ?? new Date()
+  const d2 = (n: number) => String(n).padStart(2, '0')
+  return `${f.getFullYear()}-${d2(f.getMonth() + 1)}-${d2(f.getDate())}T${d2(f.getHours())}:${d2(f.getMinutes())}`
+}
+
+/** Normaliza el valor de <input type="datetime-local"> a «YYYY-MM-DDTHH:mm:ss» para LocalDateTime de Spring Boot. */
+export function aIsoLocalDateTime(valor: string): string {
+  const limpio = valor.trim()
+  if (!limpio) return ''
+  return limpio.length === 16 ? `${limpio}:00` : limpio
 }

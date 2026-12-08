@@ -50,6 +50,10 @@ const router = createRouter({
           meta: { roles: ['visitante', 'admin', 'guia', 'institucion', 'comercio', 'funcionario'], titulo: 'Rutas, consultas y calculadora', miga: 'Módulo B / Rutas', buscar: 'Buscar ruta, estado, municipio o categoría' } },
         { path: 'b/red-vial', name: 'b-red-vial', component: () => import('@/views/b/RedVialParadasView.vue'),
           meta: { roles: ['admin', 'funcionario', 'institucion', 'guia', 'visitante', 'comercio'], titulo: 'Red vial y paradas', miga: 'Módulo B / Red vial y paradas', buscar: 'Buscar vía, tramo, nodo o parada' } },
+        { path: 'b/incidencias', name: 'b-incidencias', component: () => import('@/views/b/IncidenciasView.vue'),
+          meta: { roles: ['visitante', 'guia', 'comercio', 'institucion', 'funcionario', 'admin'], titulo: 'Incidencias y prórrogas', miga: 'Módulo B / Incidencias', buscar: 'Buscar por código, hito, tramo, narrativa o gestor' } },
+        { path: 'b/notificaciones', name: 'b-notificaciones', component: () => import('@/views/b/NotificacionesView.vue'),
+          meta: { roles: ['visitante', 'guia', 'comercio', 'institucion', 'funcionario', 'admin'], titulo: 'Centro de notificaciones', miga: 'Módulo B / Notificaciones', buscar: 'Buscar por título, mensaje o tipo de alerta' } },
         // ---------------- Seguridad y Auditoría · Aaron Rojas
         { path: 'auditoria/bitacora', name: 'bitacora', component: () => import('@/views/seguridad/BitacoraView.vue'),
           meta: { roles: ['admin', 'auditor'], titulo: 'Bitácora de auditoría', miga: 'Seguridad / Bitácora', buscar: false } },

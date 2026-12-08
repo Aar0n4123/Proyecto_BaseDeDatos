@@ -36,24 +36,48 @@ const titulo = computed(() => {
 const TITULO_FICHA: Record<string, string> = { comercio: 'Perfil del comercio', guia: 'Mi ficha de guía', institucion: 'Perfil institucional', funcionario: 'Mi perfil' }
 const migas = computed(() => String(route.meta.miga ?? 'Inicio'))
 const placeholder = computed(() => String(route.meta.buscar ?? 'Buscar hitos, rutas o servicios'))
-watch(() => route.path, () => { ui.busqueda = '' })
+watch(() => route.path, () => {
+  ui.busqueda = ''
+  abiertas.value = false
+})
 
-// ---- Notificaciones (tabla NOTIFICACION del módulo B; solo para los 5 actores de USUARIO)
-const tieneNotifs = computed(() => !!sesion.usuario && !['admin', 'auditor'].includes(sesion.usuario.tipoActor))
+// ---- Notificaciones (VA-B-01 / M-45 · tabla NOTIFICACION del módulo B; todos los roles excepto auditor)
+const tieneNotifs = computed(() => !!sesion.usuario && sesion.usuario.tipoActor !== 'auditor')
 const notifs = ref<Record<string, unknown>[]>([])
 const abiertas = ref(false)
 const sinLeer = computed(() => notifs.value.filter((n) => n.estatuslectura !== 'leído').length)
 async function cargarNotificaciones() {
-  if (!tieneNotifs.value || !sesion.usuario) return
-  try { notifs.value = (await http.get(`/c/usuarios/${sesion.usuario.idUsuario}/notificaciones`)).data } catch { notifs.value = [] }
+  if (!tieneNotifs.value || !sesion.usuario) {
+    notifs.value = []
+    return
+  }
+  try {
+    notifs.value = (await http.get('/b/notificaciones')).data
+  } catch {
+    notifs.value = []
+  }
 }
 async function alternarNotificaciones() {
   abiertas.value = !abiertas.value
-  if (!abiertas.value && sinLeer.value && sesion.usuario && tieneNotifs.value) {
-    try { await http.post(`/c/usuarios/${sesion.usuario.idUsuario}/notificaciones/leidas`) } catch { /* no crítico */ }
-    notifs.value = notifs.value.map((n) => ({ ...n, estatuslectura: 'leído' }))
-  }
+  if (abiertas.value) await cargarNotificaciones()
 }
+async function marcarNotifLeida(n: Record<string, unknown>) {
+  if (n.estatuslectura === 'leído') return
+  const id = Number(n.idnotificacion)
+  if (!id) return
+  try {
+    await http.post(`/b/notificaciones/${id}/leer`)
+    n.estatuslectura = 'leído'
+  } catch { /* no crítico */ }
+}
+async function marcarTodasNotifsLeidas() {
+  if (!sinLeer.value) return
+  try {
+    await http.post('/b/notificaciones/leer-todas')
+    notifs.value = notifs.value.map((n) => ({ ...n, estatuslectura: 'leído' }))
+  } catch { /* no crítico */ }
+}
+watch(() => ui.notifsTick, cargarNotificaciones)
 onMounted(cargarNotificaciones)
 
 function salir() {
@@ -114,13 +138,29 @@ function salir() {
               <span v-if="sinLeer" class="punto-rojo" />
             </button>
             <div v-if="abiertas" class="notifs">
-              <header><strong>Notificaciones</strong><small>{{ sinLeer }} sin leer</small></header>
+              <header>
+                <strong>Notificaciones</strong>
+                <div class="notifs-cab-der">
+                  <small>{{ sinLeer }} sin leer</small>
+                  <button v-if="sinLeer" type="button" class="link-mini" @click="marcarTodasNotifsLeidas">Marcar todas</button>
+                </div>
+              </header>
               <p v-if="!notifs.length" class="vacio">No tienes notificaciones.</p>
-              <article v-for="n in notifs" :key="String(n.idnotificacion)" :class="{ nueva: n.estatuslectura !== 'leído' }">
+              <article
+                v-for="n in notifs.slice(0, 8)"
+                :key="String(n.idnotificacion)"
+                :class="{ nueva: n.estatuslectura !== 'leído' }"
+                @click="marcarNotifLeida(n)"
+              >
                 <strong>{{ n.titulo }}</strong>
                 <p>{{ n.mensaje }}</p>
                 <small>{{ haceCuanto(n.fechahoraemision) }}</small>
               </article>
+              <footer class="notifs-pie">
+                <RouterLink to="/b/notificaciones" @click="abiertas = false">
+                  Abrir centro de notificaciones (M-45) →
+                </RouterLink>
+              </footer>
             </div>
           </div>
           <div id="acciones-barra" class="acciones" />
@@ -180,12 +220,18 @@ nav { display: flex; flex-direction: column; gap: 2px; position: relative; z-ind
 .notifs { position: absolute; right: 0; top: 44px; width: 330px; max-height: 420px; overflow-y: auto; background: #fff; border: 1px solid var(--borde);
   border-radius: 12px; box-shadow: var(--sombra-alta); z-index: 20; }
 .notifs header { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 14px; border-bottom: 1px solid var(--borde); }
+.notifs-cab-der { display: flex; align-items: baseline; gap: 10px; }
+.link-mini { border: 0; background: transparent; color: var(--primario); font-size: 11px; font-weight: 600; cursor: pointer; padding: 0; }
+.link-mini:hover { text-decoration: underline; }
 .notifs header small { color: var(--tenue); font-size: 11px; }
-.notifs article { padding: 10px 14px; border-bottom: 1px solid #f0f2f6; font-size: 12px; }
+.notifs article { padding: 10px 14px; border-bottom: 1px solid #f0f2f6; font-size: 12px; cursor: pointer; }
 .notifs article.nueva { background: #f6f8ff; }
 .notifs article strong { display: block; font-size: 12.5px; }
 .notifs article p { color: var(--texto-2); margin: 2px 0; }
 .notifs article small { color: var(--tenue); font-size: 11px; }
+.notifs-pie { padding: 10px 14px; text-align: center; border-top: 1px solid var(--borde); background: #fafbfe; position: sticky; bottom: 0; }
+.notifs-pie a { font-size: 12px; font-weight: 600; text-decoration: none; color: var(--primario); }
+.notifs-pie a:hover { text-decoration: underline; }
 .acciones { display: flex; gap: 8px; align-items: center; }
 .acciones:empty { display: none; }
 .contenido { padding: 22px 26px 32px; }

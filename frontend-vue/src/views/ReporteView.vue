@@ -1,12 +1,16 @@
 <script setup lang="ts">
-// Despachador de reportes: cada REP-C tiene su pantalla (M-15 a M-19) · Autoría: Nadibeth Buiz
-// Los reportes de los módulos A y B muestran el marcador hasta que sus autores los entreguen.
+// Despachador de reportes: REP-C (M-15 a M-19, Nadibeth Buiz) y REP-B (M-47 a M-50, Aaron Rojas)
+// Los reportes del módulo A muestran el marcador hasta que su autora los entregue.
 import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import { buscarReporte } from '@/config/reportes'
 import Icono from '@/components/Icono.vue'
 
 const PANTALLAS: Record<string, ReturnType<typeof defineAsyncComponent>> = {
+  'rep-b-01': defineAsyncComponent(() => import('./reportes/RepB01.vue')),
+  'rep-b-02': defineAsyncComponent(() => import('./reportes/RepB02.vue')),
+  'rep-b-03': defineAsyncComponent(() => import('./reportes/RepB03.vue')),
+  'rep-b-04': defineAsyncComponent(() => import('./reportes/RepB04.vue')),
   'rep-c-01': defineAsyncComponent(() => import('./reportes/RepC01.vue')),
   'rep-c-02': defineAsyncComponent(() => import('./reportes/RepC02.vue')),
   'rep-c-03': defineAsyncComponent(() => import('./reportes/RepC03.vue')),

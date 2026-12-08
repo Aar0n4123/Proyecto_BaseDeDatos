@@ -8,7 +8,13 @@ export interface AvisoUI { id: number; tipo: 'exito' | 'error' | 'info'; texto: 
 export const ui = reactive({
   busqueda: '',
   avisos: [] as AvisoUI[],
+  /** Contador reactivo para sincronizar la campana de AppLayout tras leer notificaciones en M-45. */
+  notifsTick: 0,
 })
+
+export function notificarCambioNotifs() {
+  ui.notifsTick++
+}
 
 let siguiente = 1
 

@@ -28,13 +28,26 @@ import com.universidad.backend.moduloc.Filas;
 @RequestMapping("/api/auditoria")
 public class AuditoriaController {
 
+    private static final Map<String, String> ORDENES_VALIDOS = Map.ofEntries(
+            Map.entry("idbitacora", "IdBitacora"),
+            Map.entry("fechahora", "FechaHora"),
+            Map.entry("modulo", "Modulo"),
+            Map.entry("tablaafectada", "TablaAfectada"),
+            Map.entry("operacion", "Operacion"),
+            Map.entry("identificador", "Identificador"),
+            Map.entry("tipoactor", "TipoActor"),
+            Map.entry("rolbd", "RolBD"),
+            Map.entry("ipcliente", "IpCliente"),
+            Map.entry("claveregistro", "ClaveRegistro")
+    );
+
     private final JdbcTemplate jdbc;
 
     public AuditoriaController(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    /** Consulta filtrada y paginada de bitacora_auditoria (consultas 100 % parametrizadas). */
+    /** Consulta filtrada, ordenada y paginada de bitacora_auditoria (consultas 100 % parametrizadas). */
     @GetMapping("/bitacora")
     public Map<String, Object> listar(
             @RequestParam(required = false) String modulo,
@@ -45,6 +58,8 @@ public class AuditoriaController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
             @RequestParam(required = false) String texto,
+            @RequestParam(required = false) String orden,
+            @RequestParam(required = false) String direccion,
             @RequestParam(defaultValue = "1") int pagina,
             @RequestParam(defaultValue = "25") int tamano) {
 
@@ -105,13 +120,15 @@ public class AuditoriaController {
         paramsPag.add(lim);
         paramsPag.add(offset);
 
+        String clausulaOrden = construirClausulaOrden(orden, direccion);
+
         List<Map<String, Object>> filas = Filas.normalizar(jdbc.queryForList("""
                 SELECT IdBitacora, FechaHora, Modulo, TablaAfectada, Operacion,
                        IdUsuarioApp, TipoActor, Identificador, RolBD, UsuarioBD, IpCliente,
                        ClaveRegistro, DatosAntes::text AS DatosAntes, DatosDespues::text AS DatosDespues,
                        Detalle
                   FROM v_bitacora_auditoria
-                """ + where + " ORDER BY FechaHora DESC, IdBitacora DESC LIMIT ? OFFSET ?",
+                """ + where + clausulaOrden + " LIMIT ? OFFSET ?",
                 paramsPag.toArray()));
 
         Map<String, Object> salida = new LinkedHashMap<>();
@@ -120,6 +137,17 @@ public class AuditoriaController {
         salida.put("pagina", pag);
         salida.put("tamano", lim);
         return salida;
+    }
+
+    /** Construye ORDER BY únicamente con columnas de la lista blanca (cero interpolación libre). */
+    static String construirClausulaOrden(String orden, String direccion) {
+        String clave = conTexto(orden) ? orden.trim().toLowerCase() : "fechahora";
+        String columna = ORDENES_VALIDOS.getOrDefault(clave, "FechaHora");
+        String dir = "asc".equalsIgnoreCase(direccion == null ? "" : direccion.trim()) ? "ASC" : "DESC";
+        if ("IdBitacora".equals(columna)) {
+            return " ORDER BY IdBitacora " + dir;
+        }
+        return " ORDER BY " + columna + " " + dir + " NULLS LAST, IdBitacora " + dir;
     }
 
     /** Indicadores de auditoría y catálogos disponibles para los selectores de filtros. */

@@ -60,4 +60,17 @@ class SeguridadUnitTests {
         MockHttpServletRequest bitacora = new MockHttpServletRequest("GET", "/api/auditoria/bitacora");
         assertThrows(ErrorSeguridad.class, () -> AutorizacionReglas.verificar(bitacora, v10));
     }
+
+    @Test
+    void ordenBitacoraUsaListaBlanca() {
+        assertEquals(" ORDER BY FechaHora DESC NULLS LAST, IdBitacora DESC",
+                AuditoriaController.construirClausulaOrden(null, null));
+        assertEquals(" ORDER BY TablaAfectada ASC NULLS LAST, IdBitacora ASC",
+                AuditoriaController.construirClausulaOrden("tablaafectada", "asc"));
+        assertEquals(" ORDER BY IdBitacora ASC",
+                AuditoriaController.construirClausulaOrden("idbitacora", "ASC"));
+        // Rechaza cualquier intento de inyección volviendo al orden por defecto seguro
+        assertEquals(" ORDER BY FechaHora DESC NULLS LAST, IdBitacora DESC",
+                AuditoriaController.construirClausulaOrden("FechaHora; DROP TABLE usuario--", "DESC; --"));
+    }
 }

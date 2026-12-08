@@ -7,7 +7,17 @@ import { ui } from '@/stores/ui'
 import { REPORTES } from '@/config/reportes'
 import Icono from '@/components/Icono.vue'
 
-const ICONO: Record<string, string> = { 'rep-c-01': 'hito', 'rep-c-02': 'servicios', 'rep-c-03': 'guias', 'rep-c-04': 'usuarios', 'rep-c-05': 'validar' }
+const ICONO: Record<string, string> = {
+  'rep-b-01': 'incidencia',
+  'rep-b-02': 'tramo',
+  'rep-b-03': 'bus',
+  'rep-b-04': 'ruta',
+  'rep-c-01': 'hito',
+  'rep-c-02': 'servicios',
+  'rep-c-03': 'guias',
+  'rep-c-04': 'usuarios',
+  'rep-c-05': 'validar',
+}
 const mios = computed(() => {
   const q = ui.busqueda.trim().toLowerCase()
   return REPORTES.filter((r) => r.roles.includes(sesion.usuario!.tipoActor) && (!q || `${r.codigo} ${r.titulo} ${r.pregunta}`.toLowerCase().includes(q)))

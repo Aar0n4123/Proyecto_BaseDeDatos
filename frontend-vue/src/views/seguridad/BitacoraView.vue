@@ -60,6 +60,8 @@ const filtros = reactive({
 const pagina = ref(1)
 const tamano = ref(25)
 const total = ref(0)
+const ordenCampo = ref<string>('fechahora')
+const ordenDir = ref<'asc' | 'desc'>('desc')
 const filas = ref<RegistroBitacora[]>([])
 const resumen = ref<ResumenBitacora | null>(null)
 const cargando = ref(false)
@@ -96,6 +98,8 @@ async function cargarBitacora(irAPagina?: number) {
     const params: Record<string, string | number> = {
       pagina: pagina.value,
       tamano: tamano.value,
+      orden: ordenCampo.value,
+      direccion: ordenDir.value,
     }
     if (filtros.modulo) params.modulo = filtros.modulo
     if (filtros.tabla) params.tabla = filtros.tabla
@@ -121,6 +125,21 @@ async function refrescar() {
   await Promise.all([cargarResumen(), cargarBitacora()])
 }
 
+function ordenarPor(campo: string) {
+  if (ordenCampo.value === campo) {
+    ordenDir.value = ordenDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    ordenCampo.value = campo
+    ordenDir.value = campo === 'fechahora' || campo === 'idbitacora' ? 'desc' : 'asc'
+  }
+  cargarBitacora(1)
+}
+
+function ariaOrden(campo: string): 'ascending' | 'descending' | 'none' {
+  if (ordenCampo.value !== campo) return 'none'
+  return ordenDir.value === 'asc' ? 'ascending' : 'descending'
+}
+
 function limpiarFiltros() {
   filtros.modulo = ''
   filtros.tabla = ''
@@ -130,6 +149,8 @@ function limpiarFiltros() {
   filtros.desde = ''
   filtros.hasta = ''
   filtros.texto = ''
+  ordenCampo.value = 'fechahora'
+  ordenDir.value = 'desc'
   cargarBitacora(1)
 }
 
@@ -396,15 +417,42 @@ onMounted(refrescar)
         <table class="tabla">
           <thead>
             <tr>
-              <th>#</th>
-              <th>Fecha y hora</th>
-              <th>Módulo</th>
-              <th>Tabla</th>
-              <th>Operación</th>
-              <th>Quién (Actor / ID)</th>
-              <th>Rol BD</th>
-              <th class="oculto-movil">IP</th>
-              <th>Registro / Detalle</th>
+              <th class="ordenable" :class="{ activo: ordenCampo === 'idbitacora' }" :aria-sort="ariaOrden('idbitacora')"
+                  tabindex="0" @click="ordenarPor('idbitacora')" @keydown.enter.prevent="ordenarPor('idbitacora')" @keydown.space.prevent="ordenarPor('idbitacora')">
+                # <span class="ind-orden">{{ ordenCampo === 'idbitacora' ? (ordenDir === 'asc' ? '▲' : '▼') : '⇅' }}</span>
+              </th>
+              <th class="ordenable" :class="{ activo: ordenCampo === 'fechahora' }" :aria-sort="ariaOrden('fechahora')"
+                  tabindex="0" @click="ordenarPor('fechahora')" @keydown.enter.prevent="ordenarPor('fechahora')" @keydown.space.prevent="ordenarPor('fechahora')">
+                Fecha y hora <span class="ind-orden">{{ ordenCampo === 'fechahora' ? (ordenDir === 'asc' ? '▲' : '▼') : '⇅' }}</span>
+              </th>
+              <th class="ordenable" :class="{ activo: ordenCampo === 'modulo' }" :aria-sort="ariaOrden('modulo')"
+                  tabindex="0" @click="ordenarPor('modulo')" @keydown.enter.prevent="ordenarPor('modulo')" @keydown.space.prevent="ordenarPor('modulo')">
+                Módulo <span class="ind-orden">{{ ordenCampo === 'modulo' ? (ordenDir === 'asc' ? '▲' : '▼') : '⇅' }}</span>
+              </th>
+              <th class="ordenable" :class="{ activo: ordenCampo === 'tablaafectada' }" :aria-sort="ariaOrden('tablaafectada')"
+                  tabindex="0" @click="ordenarPor('tablaafectada')" @keydown.enter.prevent="ordenarPor('tablaafectada')" @keydown.space.prevent="ordenarPor('tablaafectada')">
+                Tabla <span class="ind-orden">{{ ordenCampo === 'tablaafectada' ? (ordenDir === 'asc' ? '▲' : '▼') : '⇅' }}</span>
+              </th>
+              <th class="ordenable" :class="{ activo: ordenCampo === 'operacion' }" :aria-sort="ariaOrden('operacion')"
+                  tabindex="0" @click="ordenarPor('operacion')" @keydown.enter.prevent="ordenarPor('operacion')" @keydown.space.prevent="ordenarPor('operacion')">
+                Operación <span class="ind-orden">{{ ordenCampo === 'operacion' ? (ordenDir === 'asc' ? '▲' : '▼') : '⇅' }}</span>
+              </th>
+              <th class="ordenable" :class="{ activo: ordenCampo === 'identificador' }" :aria-sort="ariaOrden('identificador')"
+                  tabindex="0" @click="ordenarPor('identificador')" @keydown.enter.prevent="ordenarPor('identificador')" @keydown.space.prevent="ordenarPor('identificador')">
+                Quién (Actor / ID) <span class="ind-orden">{{ ordenCampo === 'identificador' ? (ordenDir === 'asc' ? '▲' : '▼') : '⇅' }}</span>
+              </th>
+              <th class="ordenable" :class="{ activo: ordenCampo === 'rolbd' }" :aria-sort="ariaOrden('rolbd')"
+                  tabindex="0" @click="ordenarPor('rolbd')" @keydown.enter.prevent="ordenarPor('rolbd')" @keydown.space.prevent="ordenarPor('rolbd')">
+                Rol BD <span class="ind-orden">{{ ordenCampo === 'rolbd' ? (ordenDir === 'asc' ? '▲' : '▼') : '⇅' }}</span>
+              </th>
+              <th class="ordenable oculto-movil" :class="{ activo: ordenCampo === 'ipcliente' }" :aria-sort="ariaOrden('ipcliente')"
+                  tabindex="0" @click="ordenarPor('ipcliente')" @keydown.enter.prevent="ordenarPor('ipcliente')" @keydown.space.prevent="ordenarPor('ipcliente')">
+                IP <span class="ind-orden">{{ ordenCampo === 'ipcliente' ? (ordenDir === 'asc' ? '▲' : '▼') : '⇅' }}</span>
+              </th>
+              <th class="ordenable" :class="{ activo: ordenCampo === 'claveregistro' }" :aria-sort="ariaOrden('claveregistro')"
+                  tabindex="0" @click="ordenarPor('claveregistro')" @keydown.enter.prevent="ordenarPor('claveregistro')" @keydown.space.prevent="ordenarPor('claveregistro')">
+                Registro / Detalle <span class="ind-orden">{{ ordenCampo === 'claveregistro' ? (ordenDir === 'asc' ? '▲' : '▼') : '⇅' }}</span>
+              </th>
               <th class="no-imprimir">Datos</th>
             </tr>
           </thead>
@@ -538,6 +586,11 @@ onMounted(refrescar)
 .rejilla-filtros { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .botones-filtro { grid-column: 1 / -1; justify-content: flex-end; }
 .tam-sel { width: auto; padding: 5px 8px; }
+th.ordenable { cursor: pointer; user-select: none; transition: color .12s, background .12s; }
+th.ordenable:hover { color: var(--primario); background: #f1f4fb; }
+th.ordenable.activo { color: var(--primario); }
+.ind-orden { margin-left: 4px; font-size: 10px; opacity: .45; }
+th.ordenable.activo .ind-orden, th.ordenable:hover .ind-orden { opacity: 1; }
 .fecha-col { white-space: nowrap; }
 .quien { display: flex; flex-direction: column; line-height: 1.25; }
 .quien strong { font-size: 12.5px; }
