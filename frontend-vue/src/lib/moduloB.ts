@@ -50,6 +50,25 @@ export interface CatalogosB {
   estatusIncidencia: string[]
 }
 
+export interface NodoVial {
+  codigonodo: string
+  latitud: number
+  longitud: number
+  elevacion: number
+  tramosconectados?: number
+}
+
+export interface ViaResumen {
+  codigovia: string
+  nombre: string
+  tipo: string
+  totaltramos: number
+  longitudtotalmetros: number
+  tramoshabilitados: number
+  tramoscierreparcial: number
+  tramoscierretotal: number
+}
+
 export interface TramoRed {
   codigovia: string
   nombrevia: string
@@ -60,7 +79,13 @@ export interface TramoRed {
   trazado: string
   condicionterreno: string
   codigonodoinicio: string
+  latitudinicio?: number
+  longitudinicio?: number
+  elevacioninicio?: number
   codigonodofin: string
+  latitudfin?: number
+  longitudfin?: number
+  elevacionfin?: number
   desnivel: number
   pendienteporcentaje: number | null
   modospermitidos: string | null
@@ -75,8 +100,41 @@ export interface ParadaResumen {
   nivelaccesibilidad: string
   estadooperativo: string
   disponibletransbordo: boolean
+  frecuenciapromedio?: number
+  aforomaximo?: number
+  latitud?: number
+  longitud?: number
+  elevacion?: number
   horaapertura?: string
   horacierre?: string
+  techo?: boolean
+  iluminacion?: boolean
+  taquilla?: boolean
+  vigilancia?: boolean
+  estacionamiento?: boolean
+  bicicletero?: boolean
+  totaltramosasociados?: number
+  tramoshabilitados?: number
+  tramoscierreparcial?: number
+  tramoscierretotal?: number
+  tramosconincidenciaactiva?: number
+}
+
+export interface HitoCercanoDetalle {
+  estadohito: string
+  municipiohito: string
+  parroquiahito: string
+  nombrehito: string
+  distanciacaminando: number
+  estadooperativohito?: string
+  libreacceso?: boolean
+  latitud?: number
+  longitud?: number
+}
+
+export interface ParadaDetalle extends ParadaResumen {
+  tramosAsociados: TramoRed[]
+  hitosCercanos: HitoCercanoDetalle[]
 }
 
 export interface RutaResumen {
@@ -231,4 +289,38 @@ export function tieneTramosDuplicados(tramos: TramoEtapaForm[]): boolean {
     vistos.add(k)
   }
   return false
+}
+
+export function tonoAccesibilidad(nivel: unknown): string {
+  const s = String(nivel ?? '').toLowerCase()
+  if (s === 'alta') return 'verde'
+  if (s === 'media') return 'naranja'
+  if (s === 'baja') return 'rojo'
+  return ''
+}
+
+export const EQUIPAMIENTO_PARADA = [
+  { clave: 'techo', etiqueta: 'Techo' },
+  { clave: 'iluminacion', etiqueta: 'Iluminación' },
+  { clave: 'taquilla', etiqueta: 'Taquilla' },
+  { clave: 'vigilancia', etiqueta: 'Vigilancia' },
+  { clave: 'estacionamiento', etiqueta: 'Estacionamiento' },
+  { clave: 'bicicletero', etiqueta: 'Bicicletero' },
+] as const
+
+export function resumenEquipamiento(p: Partial<ParadaResumen>): string {
+  const activos = EQUIPAMIENTO_PARADA.filter((e) => Boolean(p[e.clave])).map((e) => e.etiqueta)
+  return activos.length ? activos.join(', ') : 'Sin equipamiento'
+}
+
+/** Fórmula de Haversine en metros (coherente con fn_distancia_haversine_m en BD) para sugerencias en formularios. */
+export function haversineMetros(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const rad = (g: number) => (g * Math.PI) / 180
+  const dLat = rad(lat2 - lat1)
+  const dLon = rad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2
+  const c = 2 * Math.asin(Math.min(1, Math.sqrt(Math.max(0, a))))
+  return Math.round(6371000 * c * 100) / 100
 }

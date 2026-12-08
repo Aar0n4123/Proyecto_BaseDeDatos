@@ -48,6 +48,8 @@ const router = createRouter({
         // ---------------- Módulo B · Aaron Rojas
         { path: 'b/rutas', name: 'b-rutas', component: () => import('@/views/b/RutasView.vue'),
           meta: { roles: ['visitante', 'admin', 'guia', 'institucion', 'comercio', 'funcionario'], titulo: 'Rutas, consultas y calculadora', miga: 'Módulo B / Rutas', buscar: 'Buscar ruta, estado, municipio o categoría' } },
+        { path: 'b/red-vial', name: 'b-red-vial', component: () => import('@/views/b/RedVialParadasView.vue'),
+          meta: { roles: ['admin', 'funcionario', 'institucion', 'guia', 'visitante', 'comercio'], titulo: 'Red vial y paradas', miga: 'Módulo B / Red vial y paradas', buscar: 'Buscar vía, tramo, nodo o parada' } },
         // ---------------- Seguridad y Auditoría · Aaron Rojas
         { path: 'auditoria/bitacora', name: 'bitacora', component: () => import('@/views/seguridad/BitacoraView.vue'),
           meta: { roles: ['admin', 'auditor'], titulo: 'Bitácora de auditoría', miga: 'Seguridad / Bitácora', buscar: false } },

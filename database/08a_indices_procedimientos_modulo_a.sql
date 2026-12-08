@@ -78,7 +78,10 @@ CREATE OR REPLACE PROCEDURE sp_cerrar_recorridos_inactivos(
     IN    p_horas_limite INTEGER DEFAULT 24,
     INOUT p_cerrados     INTEGER DEFAULT 0
 )
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
 DECLARE
     c_inactivos CURSOR (p_limite TIMESTAMP) FOR
         SELECT *

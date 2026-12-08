@@ -65,7 +65,7 @@ export const MENU: Record<TipoActor, OpcionMenu[]> = {
   funcionario: [
     C('Bandeja', '/c/bandeja', 'bandeja'),
     B('Incidencias', 'b-incidencias', 'incidencia'),
-    B('Hitos y tramos', 'b-tramos', 'tramo'),
+    B_OK('Red vial y paradas', '/b/red-vial', 'tramo'),
     C('Historial', '/c/bandeja?ver=historial', 'historial'),
     REPORTES,
     C('Mi perfil', '/c/mi-ficha', 'perfil'),
@@ -74,7 +74,7 @@ export const MENU: Record<TipoActor, OpcionMenu[]> = {
     SEG('Bitácora de auditoría', '/auditoria/bitacora', 'escudo'),
     A('Hitos y territorio', 'a-hitos', 'hito'),
     A('Eventos', 'a-eventos', 'eventos'),
-    B('Red vial y tramos', 'b-tramos', 'tramo'),
+    B_OK('Red vial y paradas', '/b/red-vial', 'tramo'),
     B_OK('Rutas fijas', '/b/rutas', 'ruta'),
     B('Incidencias', 'b-incidencias', 'incidencia'),
     C('Vistas del módulo C', '/c/vistas', 'vista'),
@@ -105,7 +105,6 @@ export const PENDIENTES: Record<string, { titulo: string; modulo: string; autor:
   'a-hitos': { titulo: 'Hitos y ficha integral (CON-01)', modulo: 'A', autor: 'Stephany Trias' },
   'a-eventos': { titulo: 'Eventos culturales (REQ-A-06)', modulo: 'A', autor: 'Stephany Trias' },
   'b-incidencias': { titulo: 'Incidencias (REQ-B-06 a REQ-B-08)', modulo: 'B', autor: 'Aaron Rojas' },
-  'b-tramos': { titulo: 'Hitos y tramos de la red vial (REQ-B-03)', modulo: 'B', autor: 'Aaron Rojas' },
 }
 
 export function menuDe(rol: TipoActor): OpcionMenu[] {
