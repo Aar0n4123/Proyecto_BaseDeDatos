@@ -78,7 +78,11 @@ cd Proyecto_BaseDeDatos
 
 #### Opción A · Usar la base de datos del equipo ya desplegada (recomendada para evaluación rápida)
 
+<<<<<<< HEAD
 La base de datos completa (esquema, triggers, datos de prueba, vistas, reportes, seguridad e índices) ya está desplegada y lista en Supabase, y la plantilla `backend-java/src/main/resources/application.properties.example` ya incluye la URL del pooler y el usuario `app_rutas`. Solo deberá colocar la contraseña compartida en privado por el equipo en el **Paso 3**. **Pase directamente al Paso 3.**
+=======
+La base de datos completa (esquema, triggers, datos de prueba, vistas, reportes, seguridad e índices) ya está desplegada y lista en Supabase, y la plantilla `backend-java/src/main/resources/application.properties.example` ya incluye la URL del pooler, el usuario `app_rutas` y la contraseña de conexión. **Pase directamente al Paso 3.**
+>>>>>>> b2dda14ca661b670c201f27241518207f02ee7e7
 
 #### Opción B · Desplegar la base de datos desde cero en un proyecto Supabase propio (o reinstalarla)
 
@@ -129,10 +133,14 @@ ALTER DATABASE postgres SET timezone TO 'America/Caracas';
 ```
 
 6. **Datos de conexión del nuevo proyecto:**
+<<<<<<< HEAD
    - El script `07_seguridad.sql` crea la cuenta de aplicación **`app_rutas`**. Antes de ejecutarlo (o inmediatamente después), asigne una contraseña segura sustituyendo `AQUI_VA_LA_CONTRASEÑA` o ejecutando:
      ```sql
      ALTER ROLE app_rutas WITH PASSWORD 'tu_contraseña_segura_larga';
      ```
+=======
+   - El script `07_seguridad.sql` crea la cuenta de aplicación **`app_rutas`** con clave inicial `AppRutasVzla2026!Segura` (puede cambiarla en cualquier momento con `ALTER ROLE app_rutas WITH PASSWORD 'nueva_clave';`).
+>>>>>>> b2dda14ca661b670c201f27241518207f02ee7e7
    - En el panel de Supabase vaya a **Connect → Connection string → Session Pooler** y anote el **host del pooler** (ej. `aws-1-us-east-2.pooler.supabase.com`) y el **`project_ref`** (el identificador después del punto en `postgres.<project_ref>`). Los usará en el Paso 3.
 
 #### Datos de prueba precargados
@@ -172,7 +180,11 @@ server.port=8081
 # Capa 2: usar la cuenta app_rutas (sin permisos propios; Spring ejecuta SET ROLE por petición).
 spring.datasource.url=jdbc:postgresql://<host-del-pooler-de-supabase>:5432/postgres?prepareThreshold=0&sslmode=require
 spring.datasource.username=app_rutas.<project_ref>
+<<<<<<< HEAD
 spring.datasource.password=AQUI_VA_LA_CONTRASEÑA
+=======
+spring.datasource.password=<contraseña_app_rutas>
+>>>>>>> b2dda14ca661b670c201f27241518207f02ee7e7
 spring.datasource.driver-class-name=org.postgresql.Driver
 
 # Configuración de JPA / Hibernate (el esquema se gestiona en database/*.sql)
@@ -186,8 +198,13 @@ app.seguridad.jwt.expiracion-horas=8
 app.seguridad.bd.activar-set-role=true
 ```
 
+<<<<<<< HEAD
 - **Si usó la Opción A (base de datos del equipo):** abra `application.properties` y reemplace únicamente `AQUI_VA_LA_CONTRASEÑA` en `spring.datasource.password` por la contraseña compartida en privado por el equipo (nunca se sube al repositorio; opcionalmente puede cambiar `app.seguridad.jwt.secreto` por cualquier texto de mínimo 32 caracteres).
 - **Si usó la Opción B (su propio proyecto Supabase):** edite `spring.datasource.url`, `spring.datasource.username` (`app_rutas.<su_project_ref>`) y `spring.datasource.password` con los datos del Paso 2.
+=======
+- **Si usó la Opción A (base de datos del equipo):** el archivo copiado desde `application.properties.example` **ya funciona tal cual**, sin editar nada (opcionalmente puede cambiar `app.seguridad.jwt.secreto` por cualquier texto de mínimo 32 caracteres).
+- **Si usó la Opción B (su propio proyecto Supabase):** edite únicamente `spring.datasource.url`, `spring.datasource.username` (`app_rutas.<su_project_ref>`) y `spring.datasource.password` con los datos del Paso 2.
+>>>>>>> b2dda14ca661b670c201f27241518207f02ee7e7
 
 ---
 

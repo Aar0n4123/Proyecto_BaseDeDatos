@@ -2,6 +2,7 @@ package com.universidad.backend.moduloa;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 
@@ -87,6 +88,7 @@ public class ModuloAController {
                         SELECT NombreEstado AS estado, NombreMunicipio AS municipio, NombreParroquia AS parroquia,
                                NombreHito AS hito, Latitud AS latitud, Longitud AS longitud, Elevacion AS elevacion
                         FROM hito ORDER BY NombreHito"""),
+                "categorias", jdbc.queryForList("SELECT NombreCategoria FROM categoria ORDER BY 1", String.class),
                 "rutas", filas("""
                         SELECT NombreEstado AS estado, NombreMunicipio AS municipio, NombreRuta AS ruta
                         FROM ruta ORDER BY NombreRuta"""));
@@ -103,7 +105,16 @@ public class ModuloAController {
                        h.Elevacion AS elevacion, h.AlturaEnEstructura AS alturaenestructura,
                        (SELECT string_agg(c.NombreCategoria, ', ' ORDER BY c.NombreCategoria) FROM clasifica_hito c
                          WHERE (c.EstadoHito, c.MunicipioHito, c.ParroquiaHito, c.NombreHito)
-                             = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS categorias
+                             = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS categorias,
+                       (SELECT string_agg(v.DiaSemana, ',') FROM hito_horario_visita v
+                         WHERE (v.NombreEstado, v.NombreMunicipio, v.NombreParroquia, v.NombreHito)
+                             = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS dias,
+                       (SELECT min(v.HoraApertura) FROM hito_horario_visita v
+                         WHERE (v.NombreEstado, v.NombreMunicipio, v.NombreParroquia, v.NombreHito)
+                             = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS horaapertura,
+                       (SELECT max(v.HoraCierre) FROM hito_horario_visita v
+                         WHERE (v.NombreEstado, v.NombreMunicipio, v.NombreParroquia, v.NombreHito)
+                             = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS horacierre
                 FROM hito h
                 ORDER BY h.NombreEstado, h.NombreMunicipio, h.NombreHito""");
     }
@@ -117,9 +128,43 @@ public class ModuloAController {
 
     public record Hito(String estado, String municipio, String parroquia, String hito, String descripcion,
                        String estadoOperativo, Boolean libreAcceso, BigDecimal latitud, BigDecimal longitud,
-                       BigDecimal elevacion, BigDecimal alturaEnEstructura) { }
+                       BigDecimal elevacion, BigDecimal alturaEnEstructura, List<String> categorias,
+                       List<String> dias, LocalTime horaApertura, LocalTime horaCierre) { }
+
+    /** RR-A-05 (04a): si el hito no es de libre acceso debe tener al menos un horario de visita. */
+    private void guardarHorarios(Hito h) {
+        jdbc.update("""
+                DELETE FROM hito_horario_visita
+                WHERE NombreEstado = ? AND NombreMunicipio = ? AND NombreParroquia = ? AND NombreHito = ?""",
+                t(h.estado()), t(h.municipio()), t(h.parroquia()), t(h.hito()));
+        if (Boolean.TRUE.equals(h.libreAcceso())) return;
+        if (h.dias() == null || h.dias().isEmpty() || h.horaApertura() == null || h.horaCierre() == null)
+            throw new IllegalArgumentException("RR-A-05: un hito que no es de libre acceso necesita días y horario de visita.");
+        for (String d : h.dias()) {
+            jdbc.update("""
+                    INSERT INTO hito_horario_visita (NombreEstado, NombreMunicipio, NombreParroquia, NombreHito, DiaSemana, HoraApertura, HoraCierre)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    t(h.estado()), t(h.municipio()), t(h.parroquia()), t(h.hito()), t(d), h.horaApertura(), h.horaCierre());
+        }
+    }
+
+    /** RR-A-03 (04a, trigger diferido): todo hito tiene al menos una categoría; se guarda en la misma transacción. */
+    private void guardarCategorias(Hito h) {
+        if (h.categorias() == null || h.categorias().isEmpty())
+            throw new IllegalArgumentException("RR-A-03: elige al menos una categoría para el hito.");
+        jdbc.update("""
+                DELETE FROM clasifica_hito
+                WHERE EstadoHito = ? AND MunicipioHito = ? AND ParroquiaHito = ? AND NombreHito = ?""",
+                t(h.estado()), t(h.municipio()), t(h.parroquia()), t(h.hito()));
+        for (String c : h.categorias()) {
+            jdbc.update("""
+                    INSERT INTO clasifica_hito (EstadoHito, MunicipioHito, ParroquiaHito, NombreHito, NombreCategoria)
+                    VALUES (?, ?, ?, ?, ?)""", t(h.estado()), t(h.municipio()), t(h.parroquia()), t(h.hito()), t(c));
+        }
+    }
 
     @PostMapping("/hitos")
+    @Transactional
     public Map<String, Object> crearHito(@RequestBody Hito h) {
         exigir("REQ-A-03: solo el administrador registra hitos.", "admin");
         jdbc.update("""
@@ -128,11 +173,14 @@ public class ModuloAController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 t(h.estado()), t(h.municipio()), t(h.parroquia()), t(h.hito()), t(h.descripcion()),
                 t(h.estadoOperativo()), h.libreAcceso(), h.latitud(), h.longitud(), h.elevacion(), h.alturaEnEstructura());
+        guardarCategorias(h);
+        guardarHorarios(h);
         return ok("Hito «" + t(h.hito()) + "» registrado.");
     }
 
     /** La clave (territorio + nombre) no cambia; se actualizan los demás datos. */
     @PutMapping("/hitos")
+    @Transactional
     public Map<String, Object> editarHito(@RequestBody Hito h) {
         exigir("REQ-A-03: solo el administrador modifica hitos.", "admin");
         int n = jdbc.update("""
@@ -142,10 +190,13 @@ public class ModuloAController {
                 t(h.descripcion()), t(h.estadoOperativo()), h.libreAcceso(), h.latitud(), h.longitud(),
                 h.elevacion(), h.alturaEnEstructura(), t(h.estado()), t(h.municipio()), t(h.parroquia()), t(h.hito()));
         if (n == 0) throw new IllegalArgumentException("El hito no existe.");
+        guardarCategorias(h);
+        guardarHorarios(h);
         return ok("Hito «" + t(h.hito()) + "» actualizado.");
     }
 
     @DeleteMapping("/hitos")
+    @Transactional
     public Map<String, Object> eliminarHito(@RequestParam String estado, @RequestParam String municipio,
                                             @RequestParam String parroquia, @RequestParam String hito) {
         exigir("REQ-A-03: solo el administrador elimina hitos.", "admin");
