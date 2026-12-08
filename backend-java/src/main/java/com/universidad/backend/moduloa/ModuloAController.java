@@ -102,7 +102,7 @@ public class ModuloAController {
                        h.LibreAcceso AS libreacceso, h.Latitud AS latitud, h.Longitud AS longitud,
                        h.Elevacion AS elevacion, h.AlturaEnEstructura AS alturaenestructura,
                        (SELECT string_agg(c.NombreCategoria, ', ' ORDER BY c.NombreCategoria) FROM clasifica_hito c
-                         WHERE (c.NombreEstado, c.NombreMunicipio, c.NombreParroquia, c.NombreHito)
+                         WHERE (c.EstadoHito, c.MunicipioHito, c.ParroquiaHito, c.NombreHito)
                              = (h.NombreEstado, h.NombreMunicipio, h.NombreParroquia, h.NombreHito)) AS categorias
                 FROM hito h
                 ORDER BY h.NombreEstado, h.NombreMunicipio, h.NombreHito""");
