@@ -11,6 +11,7 @@ import TablaDatos from '@/components/TablaDatos.vue'
 import Modal from '@/components/Modal.vue'
 import Icono from '@/components/Icono.vue'
 import Kpi from '@/components/Kpi.vue'
+import VistaCamaraRA from './VistaCamaraRA.vue'
 
 type Fila = Record<string, any>
 const ESTADOS_OPERATIVOS = ['disponible', 'en restauración', 'clausurado temporalmente', 'cerrado permanentemente']
@@ -52,6 +53,7 @@ const ficha = ref<Fila | null>(null)
 const ra = ref<Fila[]>([])
 const radio = ref(500)
 const buscado = ref<number | null>(null)
+const camara = ref(false)
 const params = (h: Fila) => ({ estado: h.estado, municipio: h.municipio, parroquia: h.parroquia, hito: h.hito })
 
 async function verFicha(h: Fila) {
@@ -149,7 +151,10 @@ async function eliminar(h: Fila) {
     </section>
   </div>
 
-  <Modal v-if="ficha" :titulo="ficha.hito" :subtitulo="`CON-01 · ${ficha.parroquia}, ${ficha.municipio}, ${ficha.estado}`" :ancho="860" @cerrar="ficha = null">
+  <VistaCamaraRA v-if="camara && ficha" :hito="ficha.hito" :ubicacion="`${ficha.parroquia}, ${ficha.municipio}, ${ficha.estado}`"
+                 :recursos="ra" :radio="buscado ?? radio" @cerrar="camara = false" />
+
+  <Modal v-if="ficha" :titulo="ficha.hito" :subtitulo="`CON-01 · ${ficha.parroquia}, ${ficha.municipio}, ${ficha.estado}`" :ancho="860" @cerrar="ficha = null; camara = false">
     <div class="pila">
       <p>{{ ficha.descripcion }}</p>
       <div class="rejilla">
@@ -165,6 +170,8 @@ async function eliminar(h: Fila) {
       <div class="fila">
         <div class="campo"><label>Radio de búsqueda (m)</label><input v-model.number="radio" type="number" min="10" step="50" /></div>
         <button class="boton secundario" @click="buscarRA"><Icono nombre="buscar" :tam="14" />Buscar modelos 3D</button>
+        <button class="boton" :disabled="!ra.length" :title="ra.length ? 'M-13 · vista de cámara' : 'Primero busca modelos 3D cercanos'" @click="camara = true">
+          <Icono nombre="camara" :tam="15" />Abrir vista de cámara (M-13)</button>
       </div>
       <small class="tenue">La distancia se calcula con la fórmula de Haversine sobre latitud y longitud (sin extensiones espaciales).</small>
       <p v-if="buscado !== null && ra.length" class="aviso info"><Icono nombre="camara" :tam="15" /><span>Se encontraron <b>{{ ra.length }}</b> modelos 3D a menos de {{ buscado }} m de este hito.</span></p>
