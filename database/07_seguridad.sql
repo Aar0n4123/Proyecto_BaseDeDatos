@@ -284,8 +284,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions AS $$
         SELECT 1 FROM experiencia x
          WHERE (x.Titulo, x.FechaActivacion) = (p_titulo, p_fecha)
            AND (
-               (CURRENT_USER = 'rol_comercio' AND fn_rls_es_comercio_actual(x.RIFComercio))
-               OR (CURRENT_USER = 'rol_guia'  AND fn_rls_es_guia_actual(x.NumeroRTN, x.CodigoLicencia))
+               fn_rls_es_comercio_actual(x.RIFComercio)
+               OR fn_rls_es_guia_actual(x.NumeroRTN, x.CodigoLicencia)
            )
     );
 $$;
@@ -921,7 +921,7 @@ CREATE OR REPLACE FUNCTION fn_seg_cambiar_clave(
 RETURNS VOID
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, extensions AS $$
 BEGIN
-    IF CURRENT_USER <> 'rol_admin' AND fn_app_id_usuario() IS DISTINCT FROM p_idusuario THEN
+    IF COALESCE(fn_app_tipo_actor(), '') <> 'admin' AND fn_app_id_usuario() IS DISTINCT FROM p_idusuario THEN
         RAISE EXCEPTION 'SEGURIDAD: solo puedes cambiar la contraseña de tu propia cuenta.';
     END IF;
     PERFORM fn_cambiar_clave(p_idusuario, p_clave_actual, p_clave_nueva);
@@ -1123,6 +1123,10 @@ TO rol_visitante;
 
 GRANT EXECUTE ON FUNCTION
     fn_app_id_usuario(), fn_app_tipo_actor(), fn_app_identificador(),
+    fn_rls_doc_visitante_actual(),
+    fn_rls_es_visitante_actual(VARCHAR, VARCHAR),
+    fn_rls_ruta_es_del_visitante_actual(VARCHAR, VARCHAR, VARCHAR),
+    fn_rls_ruta_visible_visitante(VARCHAR, VARCHAR, VARCHAR),
     fn_dia_semana(TIMESTAMP), fn_tipo_actor(INTEGER), fn_nombre_actor(INTEGER),
     fn_seg_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_cambiar_clave(INTEGER, TEXT, TEXT),
@@ -1201,6 +1205,10 @@ TO rol_guia;
 
 GRANT EXECUTE ON FUNCTION
     fn_app_id_usuario(), fn_app_tipo_actor(), fn_app_identificador(),
+    fn_rls_es_guia_actual(VARCHAR, VARCHAR),
+    fn_rls_experiencia_es_propia(VARCHAR, DATE),
+    fn_rls_visitante_de_validador(VARCHAR, VARCHAR),
+    fn_rls_servicio_es_propio(VARCHAR),
     fn_dia_semana(TIMESTAMP), fn_tipo_actor(INTEGER), fn_nombre_actor(INTEGER),
     fn_seg_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_cambiar_clave(INTEGER, TEXT, TEXT),
@@ -1268,6 +1276,10 @@ TO rol_comercio;
 
 GRANT EXECUTE ON FUNCTION
     fn_app_id_usuario(), fn_app_tipo_actor(), fn_app_identificador(),
+    fn_rls_es_comercio_actual(VARCHAR),
+    fn_rls_experiencia_es_propia(VARCHAR, DATE),
+    fn_rls_visitante_de_validador(VARCHAR, VARCHAR),
+    fn_rls_servicio_es_propio(VARCHAR),
     fn_dia_semana(TIMESTAMP), fn_tipo_actor(INTEGER), fn_nombre_actor(INTEGER),
     fn_seg_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_cambiar_clave(INTEGER, TEXT, TEXT),
@@ -1345,6 +1357,7 @@ TO rol_institucion;
 
 GRANT EXECUTE ON FUNCTION
     fn_app_id_usuario(), fn_app_tipo_actor(), fn_app_identificador(),
+    fn_rls_rif_institucion_actual(),
     fn_dia_semana(TIMESTAMP), fn_tipo_actor(INTEGER), fn_nombre_actor(INTEGER),
     fn_crear_usuario(TEXT),
     fn_registrar_funcionario(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT),
@@ -1419,6 +1432,11 @@ TO rol_funcionario;
 
 GRANT EXECUTE ON FUNCTION
     fn_app_id_usuario(), fn_app_tipo_actor(), fn_app_identificador(),
+    fn_rls_rif_institucion_actual(),
+    fn_rls_cedula_funcionario_actual(),
+    fn_rls_es_funcionario_misma_institucion(VARCHAR),
+    fn_rls_gestiona_incidencia_actual(INTEGER),
+    fn_rls_incidencia_de_institucion(INTEGER),
     fn_dia_semana(TIMESTAMP), fn_tipo_actor(INTEGER), fn_nombre_actor(INTEGER),
     fn_seg_cambiar_clave(INTEGER, TEXT, TEXT),
     fn_cambiar_clave(INTEGER, TEXT, TEXT),

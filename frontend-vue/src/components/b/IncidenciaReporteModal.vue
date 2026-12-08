@@ -173,7 +173,7 @@ async function enviar() {
           Si seleccionas un tramo con severidad <b>«crítico»</b>, PostgreSQL actualizará automáticamente el tramo a <b>«cierre total»</b>.
         </span>
         <span v-else>
-          <b>Reporte ciudadano (RR-B-10 / RR-B-11 a):</b> tu reporte quedará registrado en estatus <b>«preliminar»</b> para que un funcionario público lo verifique y valide.
+          <b>Reporte ciudadano (RR-B-10 / RR-B-11 a):</b> tu reporte quedará registrado en estatus <b>«preliminar»</b> para que un funcionario público lo verifique y valide, y recibirás una notificación confirmando que está en proceso de revisión.
         </span>
       </p>
 

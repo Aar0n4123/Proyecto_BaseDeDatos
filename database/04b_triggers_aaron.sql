@@ -449,6 +449,9 @@ CREATE TRIGGER trg_transita_continuidad_vial BEFORE INSERT ON public.transita FO
 --      municipio deben coincidir con el origen de la ruta.
 --   8. RR-B-14 a (RE-23, diferido en PARADA y ASOCIADA_A): una parada 'activa'
 --      debe tener al menos un tramo asociado que no esté en 'cierre total'.
+--   9. VA-B-01 (acuse de recibo formal en fn_impacto_y_notificacion_incidencia):
+--      cuando visitante o guía registra un reporte 'preliminar', recibe una
+--      notificación indicando que su incidencia está en proceso de revisión.
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -934,3 +937,85 @@ CREATE CONSTRAINT TRIGGER trg_rrb14_asociada_a
     AFTER DELETE OR UPDATE ON public.asociada_a
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION fn_rrb14_parada_activa_transitable();
+
+-- ---------------------------------------------------------------------------
+-- 3.9 (VA-B-01) Acuse de recibo formal al reportar incidencia preliminar
+-- Al insertar un reporte en estatus 'preliminar' (visitante o guía), se emite
+-- una notificación al reportante confirmando que la incidencia está en proceso
+-- de revisión por un funcionario. Conserva el cierre automático de tramos
+-- críticos y la alerta al pasar a 'activo'.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_impacto_y_notificacion_incidencia()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path = public, extensions
+AS $function$
+DECLARE
+    v_otras_criticas INT;
+    v_titulo         VARCHAR(120);
+    v_tipo           VARCHAR(30);
+    v_mensaje        TEXT;
+BEGIN
+    -- A) Actualización de EstadoOperativo en TRAMO si la incidencia es crítica
+    IF NEW.CodigoVia IS NOT NULL AND NEW.NumeroTramo IS NOT NULL THEN
+        IF NEW.Estatus = 'activo' AND NEW.Severidad = 'crítico' THEN
+            UPDATE TRAMO
+            SET EstadoOperativo = 'cierre total'
+            WHERE CodigoVia = NEW.CodigoVia AND NumeroTramo = NEW.NumeroTramo;
+        ELSIF NEW.Estatus = 'resuelto' THEN
+            SELECT COUNT(*) INTO v_otras_criticas
+            FROM INCIDENCIA
+            WHERE CodigoVia = NEW.CodigoVia
+              AND NumeroTramo = NEW.NumeroTramo
+              AND Estatus = 'activo'
+              AND Severidad = 'crítico'
+              AND NumeroReporte <> NEW.NumeroReporte;
+
+            IF v_otras_criticas = 0 THEN
+                UPDATE TRAMO
+                SET EstadoOperativo = 'habilitado'
+                WHERE CodigoVia = NEW.CodigoVia AND NumeroTramo = NEW.NumeroTramo;
+            END IF;
+        END IF;
+    END IF;
+
+    -- B) Acuse de recibo formal cuando un visitante o guía registra un reporte preliminar
+    IF TG_OP = 'INSERT' AND NEW.Estatus = 'preliminar' THEN
+        IF NEW.NombreHito IS NOT NULL THEN
+            v_tipo := 'hito_cerrado';
+            v_titulo := left('Reporte #' || NEW.NumeroReporte || ' en revisión: ' || NEW.NombreHito, 120);
+            v_mensaje := 'Tu reporte #' || NEW.NumeroReporte || ' sobre el hito «' || NEW.NombreHito
+                || '» (severidad ' || NEW.Severidad
+                || ') fue recibido y se encuentra en proceso de revisión por un funcionario. Detalle: '
+                || NEW.Narrativa;
+        ELSE
+            v_tipo := 'obstáculo_ruta';
+            v_titulo := left('Reporte #' || NEW.NumeroReporte || ' en revisión: vía ' || NEW.CodigoVia || ' (Tramo ' || NEW.NumeroTramo || ')', 120);
+            v_mensaje := 'Tu reporte #' || NEW.NumeroReporte || ' sobre la vía ' || NEW.CodigoVia
+                || ' (Tramo ' || NEW.NumeroTramo || ', severidad ' || NEW.Severidad
+                || ') fue recibido y se encuentra en proceso de revisión por un funcionario. Detalle: '
+                || NEW.Narrativa;
+        END IF;
+
+        INSERT INTO NOTIFICACION (Titulo, Mensaje, TipoNotificacion, IdUsuario)
+        VALUES (v_titulo, v_mensaje, v_tipo, NEW.IdUsuarioReporta);
+
+    -- C) Emisión de notificación automática cuando la incidencia pasa a 'activo'
+    ELSIF NEW.Estatus = 'activo' AND (TG_OP = 'INSERT' OR OLD.Estatus <> 'activo') THEN
+        IF NEW.NombreHito IS NOT NULL THEN
+            v_tipo := 'hito_cerrado';
+            v_titulo := left('Incidencia activa en hito: ' || NEW.NombreHito, 120);
+        ELSE
+            v_tipo := 'obstáculo_ruta';
+            v_titulo := left('Incidencia vial en vía ' || NEW.CodigoVia || ' (Tramo ' || NEW.NumeroTramo || ')', 120);
+        END IF;
+
+        INSERT INTO NOTIFICACION (Titulo, Mensaje, TipoNotificacion, IdUsuario)
+        VALUES (v_titulo, NEW.Narrativa, v_tipo, NEW.IdUsuarioReporta);
+    END IF;
+
+    RETURN NEW;
+END;
+$function$;
+COMMENT ON FUNCTION public.fn_impacto_y_notificacion_incidencia() IS 'VA-B-01: acuse de recibo en preliminar, alerta al activarse y cierre de tramo crítico · Autoría: Aaron Rojas';

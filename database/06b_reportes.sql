@@ -191,23 +191,29 @@ WITH incidencias_con_region AS (
 SELECT r.Estado,
        r.Municipio,
        r.Parroquia,
-       to_char(date_trunc('month', d.FechaHoraDeteccion), 'YYYY-MM') AS Periodo,
+       to_char(date_trunc('month', i.FechaHoraDeteccion), 'YYYY-MM') AS Periodo,
        r.TipoObjeto,
-       d.Estatus,
+       i.Estatus,
        COUNT(*)                                                 AS TotalIncidencias,
-       COUNT(*) FILTER (WHERE d.Severidad = 'crítico')          AS Criticas,
-       COUNT(*) FILTER (WHERE d.Severidad = 'medio')            AS Medias,
-       COUNT(*) FILTER (WHERE d.Severidad = 'bajo')             AS Bajas,
-       COALESCE(SUM(d.CantidadProrrogas), 0)::BIGINT            AS TotalProrrogas,
-       COUNT(*) FILTER (WHERE d.CantidadProrrogas > 0)          AS IncidenciasConProrroga,
-       ROUND((AVG(EXTRACT(EPOCH FROM (d.FechaHoraCierre - d.FechaHoraValidacion)) / 3600.0)
-              FILTER (WHERE d.FechaHoraCierre IS NOT NULL))::NUMERIC, 2) AS TiempoPromedioValidacionACierreHoras,
-       ROUND((AVG(EXTRACT(EPOCH FROM (d.FechaHoraCierre - d.FechaHoraDeteccion)) / 3600.0)
-              FILTER (WHERE d.FechaHoraCierre IS NOT NULL))::NUMERIC, 2) AS TiempoPromedioDeteccionACierreHoras
+       COUNT(*) FILTER (WHERE i.Severidad = 'crítico')          AS Criticas,
+       COUNT(*) FILTER (WHERE i.Severidad = 'medio')            AS Medias,
+       COUNT(*) FILTER (WHERE i.Severidad = 'bajo')             AS Bajas,
+       COALESCE(SUM(pr.TotalProrrogas), 0)::BIGINT              AS TotalProrrogas,
+       COUNT(*) FILTER (WHERE pr.TotalProrrogas > 0)            AS IncidenciasConProrroga,
+       ROUND((AVG(EXTRACT(EPOCH FROM (g.FechaHoraCierre - g.FechaHoraValidacion)) / 3600.0)
+              FILTER (WHERE g.FechaHoraCierre IS NOT NULL))::NUMERIC, 2) AS TiempoPromedioValidacionACierreHoras,
+       ROUND((AVG(EXTRACT(EPOCH FROM (g.FechaHoraCierre - i.FechaHoraDeteccion)) / 3600.0)
+              FILTER (WHERE g.FechaHoraCierre IS NOT NULL))::NUMERIC, 2) AS TiempoPromedioDeteccionACierreHoras
   FROM incidencias_con_region r
-  JOIN v_incidencia_detalle d ON d.NumeroReporte = r.NumeroReporte
+  JOIN incidencia i ON i.NumeroReporte = r.NumeroReporte
+  LEFT JOIN gestiona g ON g.NumeroReporte = i.NumeroReporte
+  LEFT JOIN LATERAL (
+      SELECT COUNT(*) AS TotalProrrogas
+        FROM prorroga p
+       WHERE p.NumeroReporte = i.NumeroReporte
+  ) pr ON TRUE
  GROUP BY 1, 2, 3, 4, 5, 6
- ORDER BY r.Estado, r.Municipio, Periodo DESC, r.TipoObjeto, d.Estatus;
+ ORDER BY r.Estado, r.Municipio, Periodo DESC, r.TipoObjeto, i.Estatus;
 COMMENT ON VIEW v_rep_b01_incidencias_region
     IS 'REP-B-01 · Monitoreo de incidencias y tiempos de resolución por región · Autoría: Aaron Rojas';
 
@@ -379,15 +385,19 @@ SELECT r.NombreEstado     AS Estado,
        r.NombreMunicipio  AS Municipio,
        cr.NombreCategoria AS Categoria,
        r.NombreRuta,
-       r.TipoRuta,
+       CASE
+           WHEN rf.NombreRuta IS NOT NULL THEN 'fija'::TEXT
+           WHEN rd.NombreRuta IS NOT NULL THEN 'dinámica'::TEXT
+           ELSE 'sin clasificar'::TEXT
+       END                AS TipoRuta,
        r.NivelDificultad,
        r.MejorHorarioInicio,
-       r.DuracionEstimada,
-       r.DistanciaTotalMetros,
-       r.CostoBaseParadas,
-       r.TotalEtapas,
-       r.TotalHitos,
-       r.TotalParadas,
+       et.DuracionEstimada,
+       dist.DistanciaTotalMetros,
+       et.CostoBaseParadas,
+       et.TotalEtapas,
+       et.TotalHitos,
+       et.TotalParadas,
        rec.RecorridosTotales,
        rec.RecorridosCompletados,
        rec.RecorridosEnCurso,
@@ -396,10 +406,34 @@ SELECT r.NombreEstado     AS Estado,
        ev.TotalEvaluaciones,
        ev.CalificacionPromedio,
        ev.SeguridadPromedio
-  FROM v_ruta_resumen r
+  FROM ruta r
+  LEFT JOIN ruta_fija rf
+    ON (rf.NombreEstado, rf.NombreMunicipio, rf.NombreRuta)
+     = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+  LEFT JOIN ruta_dinamica rd
+    ON (rd.NombreEstado, rd.NombreMunicipio, rd.NombreRuta)
+     = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
   JOIN clasifica_ruta cr
     ON (cr.EstadoRuta, cr.MunicipioRuta, cr.NombreRuta)
      = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+  LEFT JOIN LATERAL (
+      SELECT COUNT(*)                                                         AS TotalEtapas,
+             COUNT(*) FILTER (WHERE e.NombreHito IS NOT NULL)                 AS TotalHitos,
+             COUNT(*) FILTER (WHERE e.CodigoParada IS NOT NULL)               AS TotalParadas,
+             COALESCE(SUM(e.TiempoTraslado + e.TiempoPermanencia), 0)::BIGINT AS DuracionEstimada,
+             COALESCE(SUM(p.TarifaBasica), 0)::NUMERIC(12,2)                  AS CostoBaseParadas
+        FROM etapa e
+        LEFT JOIN parada p ON p.CodigoParada = e.CodigoParada
+       WHERE (e.NombreEstado, e.NombreMunicipio, e.NombreRuta)
+           = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+  ) et ON TRUE
+  LEFT JOIN LATERAL (
+      SELECT COALESCE(SUM(t.Longitud), 0)::NUMERIC(12,2) AS DistanciaTotalMetros
+        FROM transita tr
+        JOIN tramo t ON (t.CodigoVia, t.NumeroTramo) = (tr.CodigoVia, tr.NumeroTramo)
+       WHERE (tr.NombreEstado, tr.NombreMunicipio, tr.NombreRuta)
+           = (r.NombreEstado, r.NombreMunicipio, r.NombreRuta)
+  ) dist ON TRUE
   LEFT JOIN LATERAL (
       SELECT COUNT(*)                                            AS RecorridosTotales,
              COUNT(*) FILTER (WHERE rc.Estatus = 'completado')   AS RecorridosCompletados,

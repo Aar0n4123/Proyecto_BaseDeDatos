@@ -22,18 +22,20 @@ Spring Boot 4 (Java 21, puerto 8081) ── FiltroJwt → reglas por rol y titul
    │  JdbcTemplate, consultas parametrizadas; en cada conexión: SET ROLE rol_<actor>
    ▼
 PostgreSQL 17 en Supabase (PL/pgSQL)
-   · 48 tablas · 106 triggers · 101 funciones · 2 procedimientos · 32 vistas · 20 índices secundarios
+   · 48 tablas · 106 triggers · 101 funciones · 5 procedimientos · 32 vistas · 40 índices secundarios
    · reglas de negocio en CHECK, FK y triggers · seguridad por fila · bitácora inmutable
 ```
 
 La lógica del negocio vive en la base de datos: la aplicación no repite reglas, solo llama a las funciones y vistas y muestra el mensaje que devuelve el gestor cuando una regla se viola (por ejemplo, `RR-C-09: el canje está fuera del horario…`).
 
-## 2. Requisitos previos
+## 2. Ambiente de desarrollo único y requisitos previos
 
-- **JDK 21 o superior** (se usó Temurin 25). Debe ser JDK, no JRE: con un JRE Maven falla con «No compiler is provided».
-- **Node.js 20 o superior** con npm.
-- Un proyecto de **Supabase** (PostgreSQL 17) con las extensiones `pgcrypto` y, opcional, `pg_cron`.
-- Windows para `iniciar.bat` (en otros sistemas se arrancan backend y frontend por separado, ver 4.4).
+Todo el equipo desarrolla y despliega sobre un **ambiente único y estandarizado**:
+
+- **SGBD:** **PostgreSQL 17** hospedado en **Supabase** (zona horaria `America/Caracas`, conexión TLS `sslmode=require`, extensiones `pgcrypto` y `pg_cron`). El esquema completo vive en `database/*.sql` y Hibernate se mantiene en `ddl-auto=validate` para no alterar tablas ni restricciones.
+- **Backend:** **Java 21+** (JDK, no JRE; con un JRE Maven falla con «No compiler is provided») + **Spring Boot 4.2.0** con Maven Wrapper (`mvnw` / `mvnw.cmd`).
+- **Frontend:** **Node.js 22+** (`^22.18.0 || >=24.12.0`) con npm, **Vue 3.5**, **TypeScript 6** y **Vite 8**.
+- **Arranque rápido:** Windows para `iniciar.bat` (en otros sistemas se arrancan backend y frontend por separado, ver 4.4).
 
 ## 3. Base de datos: orden de ejecución
 
@@ -54,21 +56,25 @@ Ejecutar en el **SQL Editor de Supabase**, en este orden, cada archivo completo:
 | 11 | `database/06b_reportes.sql` | Los 14 reportes como vistas (secciones A, B y C) | Los tres, por sección |
 | 12 | `database/06c_web_modulo_c.sql` | Funciones de la web del módulo C (registro, emisión de credenciales) y VA-C-04 diario con pg_cron | Nadibeth Buiz |
 | 13 | `database/07_seguridad.sql` | Roles, cuentas, privilegios, seguridad por fila y bitácora de auditoría | Aaron Rojas |
-| 14 | `database/08c_indices_procedimientos_modulo_c.sql` | Módulo C: 15 índices (compuestos, basados en función y parcial), procedimientos con cursor explícito (`sp_vencer_credenciales`, `sp_cancelar_credenciales_hito`), división relacional y nombres PK_/AK_/FK_/DOM_/EXP_ | Nadibeth Buiz |
+| 14 | `database/08a_indices_procedimientos_modulo_a.sql` | Módulo A: 8 índices secundarios, procedimiento con cursor explícito (`sp_cerrar_recorridos_inactivos`) y nombres PK_/AK_/FK_/DOM_/EXP_ | Stephany Trias |
+| 15 | `database/08b_indices_procedimientos_modulo_b.sql` | Módulo B: 12 índices secundarios (FKs, parciales y bandeja) y 2 procedimientos (`sp_notificar_afectados_incidencia` con cursor explícito y `sp_registrar_prorroga_incidencia`) | Aaron Rojas |
+| 16 | `database/08c_indices_procedimientos_modulo_c.sql` | Módulo C: 15 índices (compuestos, basados en función y parcial), procedimientos con cursor explícito (`sp_vencer_credenciales`, `sp_cancelar_credenciales_hito`), división relacional y nombres PK_/AK_/FK_/DOM_/EXP_ | Nadibeth Buiz |
+
+> **Suite de pruebas opcional (sin residuos):** `database/09b_pruebas_modulo_b.sql` ejecuta 61 comprobaciones positivas y negativas del Módulo B y Seguridad dentro de una subtransacción que se revierte automáticamente al terminar (`APROBADO · 61/61`).
 
 **Verificación** (al terminar, en el SQL Editor):
 
 ```sql
-SELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public')                        AS tablas,     -- 48
+SELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public')                        AS tablas,         -- 48
        (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-         WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace)              AS triggers,   -- 106
+         WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace)              AS triggers,       -- 106
        (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-           AND prokind = 'f')                                                               AS funciones,  -- 101
+           AND prokind = 'f')                                                               AS funciones,      -- 101
        (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-           AND prokind = 'p')                                                               AS procedimientos, -- 2
-       (SELECT count(*) FROM pg_views WHERE schemaname = 'public')                          AS vistas,     -- 32
+           AND prokind = 'p')                                                               AS procedimientos, -- 5
+       (SELECT count(*) FROM pg_views WHERE schemaname = 'public')                          AS vistas,         -- 32
        (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public'
-           AND indexname LIKE 'idx_%')                                                      AS indices;    -- 20
+           AND indexname LIKE 'idx_%')                                                      AS indices;        -- 40
 ```
 
 Se recomienda fijar la zona horaria de Venezuela para que horarios, canjes y vencimientos usen la hora local:
@@ -89,10 +95,10 @@ ALTER DATABASE postgres SET timezone TO 'America/Caracas';
 
    ```properties
    server.port=8081
-   spring.datasource.url=jdbc:postgresql://<host-del-pooler-de-supabase>:5432/postgres?sslmode=require
-   spring.datasource.username=<usuario>
+   spring.datasource.url=jdbc:postgresql://<host-del-pooler-de-supabase>:5432/postgres?prepareThreshold=0&sslmode=require
+   spring.datasource.username=app_rutas.<project_ref>
    spring.datasource.password=<contraseña>
-   spring.jpa.hibernate.ddl-auto=none
+   spring.jpa.hibernate.ddl-auto=validate
    # Seguridad (Aaron Rojas): secreto del JWT (mínimo 32 caracteres) y SET ROLE por petición
    app.seguridad.jwt.secreto=<secreto-largo>
    app.seguridad.jwt.expiracion-horas=8
@@ -137,7 +143,7 @@ Contraseña de todas las cuentas de actores: **`Rutas2026`**.
 | Administrador | Usuario interno | `admin` / `AdminRutas2026` |
 | Auditor | Usuario interno | `auditor` / `AuditorRutas2026` |
 
-En modo desarrollo, el enlace «Usar cuenta de prueba» del login rellena la cuenta del tipo elegido. Las cuentas de administrador y auditor (tabla `cuenta_sistema`, 07) entran por la pantalla de bitácora de Aaron Rojas.
+En modo desarrollo, el enlace «Usar cuenta de prueba» del login rellena la cuenta del tipo elegido. Las cuentas internas de administrador y auditor (tabla `cuenta_sistema`, `07_seguridad.sql`) acceden a la bitácora de auditoría; además, `admin` gestiona la red vial, paradas y rutas fijas del Módulo B y consulta los reportes estratégicos.
 
 ## 6. Requerimientos implementados
 
@@ -173,7 +179,7 @@ En modo desarrollo, el enlace «Usar cuenta de prueba» del login rellena la cue
 | REP-A-04 Eventos por región y mes | REP-B-04 Demanda de rutas | REP-C-04 Perfil de visitantes y accesibilidad |
 | REP-A-05 Recorridos completados y abandonados | | REP-C-05 Control de validaciones |
 
-En la web, cada reporte del módulo C tiene filtros, indicadores, gráfico, fila de totales, «Descargar ficha» (ficha técnica en HTML con fuente, filtros y datos), CSV y «Exportar PDF».
+En la web, cada reporte de los módulos **B** (`REP-B-01..04`) y **C** (`REP-C-01..05`) comparte el marco `ReporteMarco.vue` con filtros, indicadores, gráfico, fila de totales, «Descargar ficha» (ficha técnica en HTML con fuente, filtros y datos), CSV y «Exportar PDF».
 
 ### 6.4 Pantallas web del módulo C (prototipos de la primera entrega)
 
@@ -192,6 +198,23 @@ En la web, cada reporte del módulo C tiene filtros, indicadores, gráfico, fila
 | M-21 Bandeja | Confirmar, descartar, prorrogar y cerrar incidencias |
 
 Componente reutilizable `TablaDatos.vue`: búsqueda, orden por columna, paginado, CSV y PDF.
+
+### 6.5 Pantallas web del módulo B y auditoría (Aaron Rojas)
+
+| Pantalla | Ruta / Qué hace |
+|---|---|
+| M-10 Explorador de rutas | `/b/rutas` · Consulta `CON-02` por categoría, estado y municipio |
+| M-11 Servicios en ruta | `/b/rutas` · Consulta `CON-03` por tipología, radio Haversine y etapa actual |
+| M-14 Paradas y estado vial | `/b/rutas` · Consulta `CON-06` de paradas de una ruta y tramos adyacentes |
+| M-38 Red vial | `/b/red-vial` · CRUD de nodos 3D, vías (con tramo inicial `RR-B-05`) y tramos con desnivel/modos (`REQ-B-01`) |
+| M-39 Paradas y transbordos | `/b/red-vial` · CRUD de paradas (`v_parada_estado`), `DisponibleTransbordo`, tramos asociados e hitos cercanos (`REQ-B-02`) |
+| M-40 / M-41 Rutas fijas y dinámicas | `/b/rutas` · CRUD transaccional de rutas fijas (`admin`), rutas dinámicas (`visitante`) y editor de etapas + `transita` (`REQ-B-03..05`) |
+| M-42 Calculadora de ruta | `/b/rutas` · `VA-B-02` con duración, distancia, costo base y desglose acumulado etapa por etapa |
+| M-43 / M-44 Incidencias y prórrogas | `/b/incidencias` · Reporte hito/tramo, validación, cierre, descarte y prórrogas inmutables crecientes (`REQ-B-06..08`, sin borrado físico) |
+| M-45 Centro de notificaciones | `/b/notificaciones` · Bandeja `VA-B-01` por usuario (y vista global `admin`), filtros y marcado individual/masivo sincronizado con la cabecera |
+| M-46 Rutas accesibles | `/b/rutas` · Búsqueda avanzada `VA-B-03` por equipamiento de paradas, trazado accesible y modos permitidos |
+| M-47 a M-50 Reportes B | `/reportes/rep-b-01` a `/reportes/rep-b-04` · Reportes estratégicos `REP-B-01` a `REP-B-04` |
+| Bitácora de auditoría | `/auditoria/bitacora` · Exclusiva `admin` y `auditor`: KPIs, filtros combinables, ordenamiento en servidor, comparador Antes vs. Después, CSV y PDF |
 
 ## 7. Seguridad y auditoría (Aaron Rojas)
 
@@ -215,13 +238,13 @@ Proyecto_BaseDeDatos/
 │                        ContextoSeguridad, SesionActual, ErrorSeguridad, AuditoriaController
 ├── frontend-vue/src/
 │   ├── api/             cliente HTTP con el token
-│   ├── components/      TablaDatos, gráficos, QR, modal, tarjetas
-│   ├── config/          menú por rol y catálogo de reportes
-│   ├── layouts/         marco con menú lateral y barra superior
-│   ├── lib/             generador de QR y formatos
+│   ├── components/      TablaDatos, gráficos, QR, modal, tarjetas y modales/paneles b/
+│   ├── config/          menú por rol y catálogo de reportes (B y C)
+│   ├── layouts/         marco con menú lateral, barra superior y campana de notificaciones
+│   ├── lib/             generador de QR, formatos y utilidades del Módulo B (moduloB.ts)
 │   ├── router/          rutas y control de acceso por rol
 │   ├── stores/          sesión y avisos
-│   └── views/           pantallas (c/ módulo C, seguridad/ bitácora, reportes/ REP-C)
+│   └── views/           pantallas (b/ módulo B, c/ módulo C, seguridad/ bitácora, reportes/ REP-B y REP-C)
 └── iniciar.bat
 ```
 
