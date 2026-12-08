@@ -30,7 +30,7 @@ const RESUMEN: Record<Tipo, string> = { visitante: 'Documento, país e idioma', 
 
 const v = reactive({ tipoDocumento: 'cédula', numeroDocumento: '', nombres: '', apellidos: '', paisOrigen: 'Venezuela', idiomaNativo: 'español', telefonoEmergencia: '', grupoSanguineo: 'O+', accesibilidad: [] as string[] })
 const g = reactive({ numeroRTN: 'RTN-', codigoLicencia: 'LIC-', acreditacion: '', nombres: '', apellidos: '', aniosTrayectoria: 1, tarifaHoraria: 20, estadoZona: 'Mérida', municipioZona: 'Libertador', idiomas: ['español'] as string[], especialidades: [] as string[] })
-const c = reactive({ rif: 'J-', razonSocial: '', categoria: 'posada', aforo: 20, permiso: '', cuenta: '', horaApertura: '08:00', horaCierre: '18:00' })
+const c = reactive({ rif: 'J-', razonSocial: '', categoria: '', aforo: 20, permiso: '', cuenta: '', horaApertura: '08:00', horaCierre: '18:00' })
 const i = reactive({ rif: 'G-', denominacion: '', nivel: 'municipal', decreto: '', cedulaEnlace: 'V-', nombresEnlace: '', apellidosEnlace: '', cargoEnlace: '', correoEnlace: '' })
 const cuenta = reactive({ clave: '', repetir: '', claveEnlace: '' })
 const verClave = ref(false)
@@ -165,7 +165,7 @@ async function registrar() {
             <div v-else-if="tipo === 'comercio'" class="rejilla-3">
               <div class="campo"><label>RIF <span class="req">*</span></label><input v-model="c.rif" required pattern="[Jj]-[0-9]{8}-[0-9]" placeholder="J-40123456-7" /><span class="ayuda">J-########-#</span></div>
               <div class="campo"><label>Razón social <span class="req">*</span></label><input v-model="c.razonSocial" required /></div>
-              <div class="campo"><label>Categoría <span class="req">*</span></label><input v-model="c.categoria" list="cats" required /><datalist id="cats"><option v-for="x in cat.categorias" :key="x" :value="x" /></datalist></div>
+              <div class="campo"><label>Categoría <span class="req">*</span></label><select v-model="c.categoria" required><option value="" disabled>Elige una categoría</option><option v-for="x in cat.categorias" :key="x" :value="x">{{ x }}</option></select></div>
               <div class="campo"><label>Aforo <span class="req">*</span></label><input v-model.number="c.aforo" type="number" min="1" required /></div>
               <div class="campo"><label>Permiso sanitario <span class="req">*</span></label><input v-model="c.permiso" required placeholder="PS-MER-2025-0187" /></div>
               <div class="campo"><label>Cuenta bancaria <span class="req">*</span></label><input v-model="c.cuenta" required pattern="[0-9]{20}" inputmode="numeric" maxlength="20" placeholder="20 dígitos" /></div>

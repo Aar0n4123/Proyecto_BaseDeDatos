@@ -179,9 +179,22 @@ En modo desarrollo, el enlace «Usar cuenta de prueba» del login rellena la cue
 | REP-A-04 Eventos por región y mes | REP-B-04 Demanda de rutas | REP-C-04 Perfil de visitantes y accesibilidad |
 | REP-A-05 Recorridos completados y abandonados | | REP-C-05 Control de validaciones |
 
-En la web, cada reporte de los módulos **B** (`REP-B-01..04`) y **C** (`REP-C-01..05`) comparte el marco `ReporteMarco.vue` con filtros, indicadores, gráfico, fila de totales, «Descargar ficha» (ficha técnica en HTML con fuente, filtros y datos), CSV y «Exportar PDF».
+En la web, cada reporte de los módulos **A** (`REP-A-01..05`, plantilla `ReporteA.vue`), **B** (`REP-B-01..04`) y **C** (`REP-C-01..05`) comparte el marco `ReporteMarco.vue` con filtros, indicadores, gráfico, fila de totales, «Descargar ficha» (ficha técnica en HTML con fuente, filtros y datos), CSV y «Exportar PDF».
 
-### 6.4 Pantallas web del módulo C (prototipos de la primera entrega)
+### 6.4 Pantallas web del módulo A (Stephany Trias)
+
+Backend: `moduloa/ModuloAController.java` (`/api/a/**`). Frontend: `views/a/`.
+
+| Pantalla | Rol | Qué hace |
+|---|---|---|
+| Explorar / Hitos (`HitosView.vue`) | Visitante, institución, admin | Tabla de hitos con filtros; ficha integral **CON-01**; modelos 3D cercanos **CON-05** (Haversine); CRUD de hitos solo para el administrador (REQ-A-03) |
+| Agenda cultural / Eventos (`EventosView.vue`) | Visitante (lectura), institución y admin (CRUD) | Eventos con su hito sede (REQ-A-06, `se_celebra_en`) |
+| Mis recorridos (`RecorridosView.vue`) | Visitante | Iniciar una ruta y terminarla como completada o abandonada (REQ-A-08) |
+| Mis visitas (`VisitasView.vue`) | Visitante | Registrar el paso por un hito (REQ-A-09) |
+| Valoraciones (`ValoracionesView.vue`) | Visitante | Evaluar rutas completadas o hitos visitados (RR-A-09) y **CON-04** valoraciones de una ruta |
+| REP-A-01 a REP-A-05 (`reportes/RepA0x.vue`) | Admin, institución, guía | Filtros por territorio, indicadores, top 5 y tabla |
+
+### 6.5 Pantallas web del módulo C (prototipos de la primera entrega)
 
 | Pantalla | Qué hace |
 |---|---|
@@ -199,7 +212,7 @@ En la web, cada reporte de los módulos **B** (`REP-B-01..04`) y **C** (`REP-C-0
 
 Componente reutilizable `TablaDatos.vue`: búsqueda, orden por columna, paginado, CSV y PDF.
 
-### 6.5 Pantallas web del módulo B y auditoría (Aaron Rojas)
+### 6.6 Pantallas web del módulo B y auditoría (Aaron Rojas)
 
 | Pantalla | Ruta / Qué hace |
 |---|---|

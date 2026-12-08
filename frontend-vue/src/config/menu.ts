@@ -1,7 +1,6 @@
 // Menú lateral por rol, tal como en los prototipos M-01 a M-21 · Autoría: Nadibeth Buiz
 // Roles admin y auditor + Bitácora de auditoría: Aaron Rojas
-// Las opciones de los módulos A (Stephany Trias) y B (Aaron Rojas) apuntan a «en construcción»
-// hasta que sus autores entreguen sus pantallas; basta con cambiar su «ruta» aquí.
+// Las opciones del módulo A (Stephany Trias) apuntan a /a/<clave>.
 import type { TipoActor } from '@/stores/sesion'
 
 export interface OpcionMenu {
@@ -12,7 +11,7 @@ export interface OpcionMenu {
   autor?: string
 }
 
-const A = (titulo: string, clave: string, icono: string): OpcionMenu => ({ titulo, ruta: `/pendiente/${clave}`, icono, modulo: 'A', autor: 'Stephany Trias' })
+const A = (titulo: string, clave: string, icono: string): OpcionMenu => ({ titulo, ruta: `/${clave.replace('a-', 'a/')}`, icono, modulo: 'A', autor: 'Stephany Trias' })
 const B_OK = (titulo: string, ruta: string, icono: string): OpcionMenu => ({ titulo, ruta, icono, modulo: 'B', autor: 'Aaron Rojas' })
 const C = (titulo: string, ruta: string, icono: string): OpcionMenu => ({ titulo, ruta, icono, modulo: 'C', autor: 'Nadibeth Buiz' })
 const SEG = (titulo: string, ruta: string, icono: string): OpcionMenu => ({ titulo, ruta, icono, modulo: 'Seguridad', autor: 'Aaron Rojas' })

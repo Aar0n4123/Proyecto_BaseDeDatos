@@ -48,8 +48,10 @@ async function validar(c?: string) {
     const v: Fila = (await http.get(`/c/credenciales/${encodeURIComponent(cod)}/validar`)).data
     const momento = new Date()
     let exito = false, mensaje = v.motivo as string
+    // Por la seguridad por fila, cada validador solo ve las credenciales que le tocan.
+    if (!v.autentica) mensaje = 'No existe o no te toca validarla: cada credencial la valida el comercio o guía que ofrece el servicio, o el guía de la zona si es la entrada a un hito.'
     const checks: { texto: string; estado: Estado }[] = [
-      { texto: 'La credencial existe', estado: v.autentica ? 'ok' : 'mal' },
+      { texto: 'La credencial existe y es tuya para validar', estado: v.autentica ? 'ok' : 'mal' },
       { texto: 'Su estatus es «emitido»', estado: !v.autentica ? 'nd' : v.estatus === 'emitido' ? 'ok' : 'mal' },
       { texto: `Hoy es el día programado${v.fechahoraprogramada ? ` (${fecha(v.fechahoraprogramada).slice(0, 5)})` : ''}`,
         estado: !v.autentica ? 'nd' : String(v.fechahoraprogramada ?? '').slice(0, 10) === new Date().toLocaleDateString('sv') ? 'ok' : 'mal' },
@@ -78,7 +80,7 @@ async function validar(c?: string) {
   }
 }
 function resumen(m: string) {
-  if (/no existe|auténtica/i.test(m)) return 'no existe'
+  if (/no existe|auténtica|no te toca/i.test(m)) return 'no existe o no es tuya'
   if (/canjead/i.test(m)) return 'ya canjeada'
   if (/cancel/i.test(m)) return 'cancelada'
   if (/venci/i.test(m)) return 'vencida'

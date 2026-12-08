@@ -78,11 +78,11 @@ const vigencia = computed(() => {
 })
 
 const reglas = computed(() => [
-  { cod: 'RE-08', texto: 'vencimiento posterior a la activación', ok: !!form.fechaVencimiento && form.fechaVencimiento > form.fechaActivacion },
-  { cod: 'RD-07', texto: 'cupo de al menos 1', ok: form.cupoMaximo >= 1 },
-  { cod: 'RD-08', texto: 'descuento entre 0 y 100', ok: form.porcentajeDescuento >= 0 && form.porcentajeDescuento <= 100 },
-  { cod: 'RE-05', texto: 'incluye al menos un hito o servicio', ok: form.hitos.length + form.servicios.length > 0 },
-  { cod: 'RE-09', texto: 'cada hito incluido es etapa de la ruta', ok: form.hitos.every((h) => etapas.value.some((e) => e.nombrehito && claveHito(e) === h)) },
+  { cod: 'RE-08', texto: 'que el vencimiento sea posterior a la activación', ok: !!form.fechaVencimiento && form.fechaVencimiento > form.fechaActivacion },
+  { cod: 'RD-07', texto: 'un cupo de al menos 1 persona', ok: form.cupoMaximo >= 1 },
+  { cod: 'RD-08', texto: 'un descuento entre 0 y 100 %', ok: form.porcentajeDescuento >= 0 && form.porcentajeDescuento <= 100 },
+  { cod: 'RE-05', texto: 'incluir al menos un hito o servicio', ok: form.hitos.length + form.servicios.length > 0 },
+  { cod: 'RE-09', texto: 'que cada hito incluido sea etapa de la ruta', ok: form.hitos.every((h) => etapas.value.some((e) => e.nombrehito && claveHito(e) === h)) },
 ])
 const listo = computed(() => reglas.value.every((r) => r.ok) && !!form.titulo.trim() && !!form.guia && !!ruta.value && form.precioTotal >= 0)
 
@@ -196,11 +196,11 @@ async function crear() {
           <small class="tenue">{{ form.cupoMaximo }} cupos · {{ form.hitos.length }} hitos · {{ form.servicios.length }} servicios</small>
         </div>
       </section>
-      <section class="tarjeta">
-        <h3>Reglas que se cumplen</h3>
+      <section v-if="reglas.some((r) => !r.ok)" class="tarjeta">
+        <h3>Para crear la experiencia falta</h3>
         <ul class="reglas">
-          <li v-for="r in reglas" :key="r.cod" :class="{ ok: r.ok }">
-            <span><Icono :nombre="r.ok ? 'check' : 'x'" :tam="11" :grosor="3" /></span><b>{{ r.cod }}</b> {{ r.texto }}
+          <li v-for="r in reglas.filter((x) => !x.ok)" :key="r.cod">
+            <span><Icono nombre="x" :tam="11" :grosor="3" /></span>{{ r.texto }}
           </li>
         </ul>
       </section>

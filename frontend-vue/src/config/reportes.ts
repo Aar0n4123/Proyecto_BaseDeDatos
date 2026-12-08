@@ -103,8 +103,7 @@ export const REPORTES: Reporte[] = [
       { clave: 'horapico', titulo: 'Hora pico' },
     ],
   },
-  // Módulo A (Stephany Trias) y módulo B (Aaron Rojas): cada autor completa los suyos.
-  ...[
+  // Módulo A (Stephany Trias) y módulo B (Aaron Rojas)
    // Módulo A (Stephany Trias) · REP-A-01 a REP-A-05
   {
     codigo: 'rep-a-01', modulo: 'A', autor: 'Stephany Trias', disponible: true,
@@ -128,7 +127,7 @@ export const REPORTES: Reporte[] = [
     codigo: 'rep-a-02', modulo: 'A', autor: 'Stephany Trias', disponible: true,
     titulo: 'Hitos y rutas mejor y peor evaluados',
     pregunta: '¿Qué hitos y rutas tienen las mejores y peores calificaciones promedio e índices de seguridad?',
-    roles: ['admin', 'institucion', 'guia', 'visitante'],
+    roles: ['admin', 'institucion', 'guia'],
     columnas: [
       { clave: 'tipoelemento', titulo: 'Tipo' },
       { clave: 'estado', titulo: 'Estado' },
@@ -162,7 +161,7 @@ export const REPORTES: Reporte[] = [
     codigo: 'rep-a-04', modulo: 'A', autor: 'Stephany Trias', disponible: true,
     titulo: 'Eventos culturales por región y mes',
     pregunta: '¿Cuántos eventos culturales se celebran por estado y municipio cada mes y cuántos hitos sede involucran?',
-    roles: ['admin', 'institucion', 'guia', 'visitante'],
+    roles: ['admin', 'institucion', 'guia'],
     columnas: [
       { clave: 'estado', titulo: 'Estado' },
       { clave: 'municipio', titulo: 'Municipio' },

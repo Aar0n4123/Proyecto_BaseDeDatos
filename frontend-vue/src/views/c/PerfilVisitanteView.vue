@@ -107,18 +107,19 @@ async function eliminar() {
 
     <div class="col-lateral">
       <section class="tarjeta">
-        <div class="tarjeta-cab"><div><h2>Datos personales</h2><small>El documento identifica al visitante y no se puede modificar.</small></div></div>
+        <div class="tarjeta-cab"><div><h2>Datos personales</h2><small>El documento, el país de origen y el idioma nativo no se pueden modificar.</small></div></div>
         <div class="rejilla-3">
           <div class="campo"><label>Tipo de documento</label><div class="con-icono"><input :value="capital(original.tipodocumento)" disabled /><Icono nombre="candado" :tam="14" class="ico-der" /></div></div>
           <div class="campo"><label>Número de documento</label><div class="con-icono"><input :value="original.numerodocumento" disabled /><Icono nombre="candado" :tam="14" class="ico-der" /></div></div>
           <div class="campo"><label>País de origen</label>
-            <select v-model="form.paisOrigen"><option v-for="p in catalogos.paises" :key="p">{{ p }}</option><option v-if="!catalogos.paises.includes(form.paisOrigen)">{{ form.paisOrigen }}</option></select>
+            <div class="con-icono"><input :value="form.paisOrigen" disabled /><Icono nombre="candado" :tam="14" class="ico-der" /></div>
+            <span class="ayuda">Es el país de origen, no el de residencia: no cambia.</span>
           </div>
           <div class="campo"><label>Nombres</label><input v-model="form.nombres" maxlength="60" /></div>
           <div class="campo"><label>Apellidos</label><input v-model="form.apellidos" maxlength="60" /></div>
           <div class="campo"><label>Idioma nativo</label>
-            <select v-model="form.idiomaNativo"><option v-for="i in catalogos.idiomas" :key="i" :value="i">{{ capital(i) }}</option></select>
-            <span class="ayuda">Ordena los guías por idioma (VA-C-02).</span>
+            <div class="con-icono"><input :value="capital(form.idiomaNativo)" disabled /><Icono nombre="candado" :tam="14" class="ico-der" /></div>
+            <span class="ayuda">No cambia. Ordena los guías por idioma (VA-C-02).</span>
           </div>
           <div class="campo"><label>Teléfono de emergencia</label><div class="con-icono"><Icono nombre="telefono" :tam="14" class="ico-izq" /><input v-model="form.telefonoEmergencia" maxlength="20" /></div></div>
           <div class="campo"><label>Grupo sanguíneo</label>
