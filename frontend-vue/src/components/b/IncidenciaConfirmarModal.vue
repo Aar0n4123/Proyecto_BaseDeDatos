@@ -79,7 +79,7 @@ async function confirmar() {
       <p class="aviso info">
         <Icono nombre="escudo" :tam="16" />
         <span>
-          Al confirmar este reporte preliminar (<b>REQ-B-07</b>), se registrará tu cédula en <code>GESTIONA</code>, la incidencia pasará a estatus <b>«activo»</b> y se emitirán las notificaciones <code>VA-B-01</code>.
+          Al confirmar este reporte preliminar (<b>REQ-B-07</b>), se registrará tu cédula en <code>GESTIONA</code>, la incidencia pasará a estatus <b>«activo»</b> y se emitirán las notificaciones <code>VA-B-01</code> al reportante, a los funcionarios y a las instituciones.
           Antes de activar puedes ajustar severidad, fecha estimada o narrativa si corresponde.
         </span>
       </p>

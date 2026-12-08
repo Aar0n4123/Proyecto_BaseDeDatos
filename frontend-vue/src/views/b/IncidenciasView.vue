@@ -286,6 +286,7 @@ async function trasConfirmar() {
 
 async function trasProrroga() {
   modalProrroga.value = null
+  notificarCambioNotifs()
   await refrescarTodo()
 }
 

@@ -449,9 +449,14 @@ CREATE TRIGGER trg_transita_continuidad_vial BEFORE INSERT ON public.transita FO
 --      municipio deben coincidir con el origen de la ruta.
 --   8. RR-B-14 a (RE-23, diferido en PARADA y ASOCIADA_A): una parada 'activa'
 --      debe tener al menos un tramo asociado que no esté en 'cierre total'.
---   9. VA-B-01 (acuse de recibo formal en fn_impacto_y_notificacion_incidencia):
---      cuando visitante o guía registra un reporte 'preliminar', recibe una
---      notificación indicando que su incidencia está en proceso de revisión.
+--   9. VA-B-01 (notificaciones integrales de incidencias en fn_impacto_y_notificacion_incidencia):
+--      · Reporte preliminar (visitante o guía): acuse al reportante indicando que está
+--        siendo verificado por un funcionario + alerta a todos los funcionarios e instituciones.
+--      · Reporte directo de funcionario (nace 'activo'): confirmación al reportante + alerta
+--        al resto de funcionarios y a todas las instituciones.
+--      · Verificación/activación ('preliminar' -> 'activo'): notificación al reportante
+--        (visitante o guía), a los funcionarios y a las instituciones.
+--      Conserva el cierre/reapertura automática de tramos críticos.
 -- ============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -616,16 +621,25 @@ CREATE TRIGGER trg_gestiona_validar_fecha
 CREATE OR REPLACE FUNCTION public.fn_gestiona_activar_incidencia()
  RETURNS trigger
  LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path = public, extensions
 AS $function$
 BEGIN
-    UPDATE INCIDENCIA
-    SET Estatus = 'activo'
-    WHERE NumeroReporte = NEW.NumeroReporte
-      AND Estatus = 'preliminar';
+    IF NEW.FechaHoraCierre IS NOT NULL THEN
+        UPDATE INCIDENCIA
+        SET Estatus = 'resuelto'
+        WHERE NumeroReporte = NEW.NumeroReporte
+          AND Estatus IN ('preliminar', 'activo');
+    ELSE
+        UPDATE INCIDENCIA
+        SET Estatus = 'activo'
+        WHERE NumeroReporte = NEW.NumeroReporte
+          AND Estatus = 'preliminar';
+    END IF;
     RETURN NEW;
 END;
 $function$;
-COMMENT ON FUNCTION public.fn_gestiona_activar_incidencia() IS 'RR-B-11 (a): al registrar gestión, la incidencia pasa de preliminar a activo · Autoría: Aaron Rojas';
+COMMENT ON FUNCTION public.fn_gestiona_activar_incidencia() IS 'RR-B-11 (a): al registrar gestión abierta pasa preliminar->activo; si nace cerrada (descarte) pasa a resuelto · Autoría: Aaron Rojas';
 
 DROP TRIGGER IF EXISTS trg_gestiona_activar_incidencia ON public.gestiona;
 CREATE TRIGGER trg_gestiona_activar_incidencia
@@ -939,11 +953,18 @@ CREATE CONSTRAINT TRIGGER trg_rrb14_asociada_a
     FOR EACH ROW EXECUTE FUNCTION fn_rrb14_parada_activa_transitable();
 
 -- ---------------------------------------------------------------------------
--- 3.9 (VA-B-01) Acuse de recibo formal al reportar incidencia preliminar
--- Al insertar un reporte en estatus 'preliminar' (visitante o guía), se emite
--- una notificación al reportante confirmando que la incidencia está en proceso
--- de revisión por un funcionario. Conserva el cierre automático de tramos
--- críticos y la alerta al pasar a 'activo'.
+-- 3.9 (VA-B-01) Notificaciones integrales del ciclo de incidencias
+-- · Reporte preliminar (visitante o guía):
+--     1) Acuse al reportante (visitante o guía) confirmando que está siendo
+--        verificada por un funcionario.
+--     2) Alerta a todos los funcionarios y a todas las instituciones.
+-- · Reporte directo de funcionario (nace 'activo' / verificado):
+--     1) Confirmación al funcionario reportante.
+--     2) Alerta al resto de los funcionarios y a todas las instituciones.
+-- · Verificación de reporte preliminar ('preliminar' -> 'activo'):
+--     1) Notificación al reportante (visitante o guía) de que fue verificada.
+--     2) Notificación a todos los funcionarios y a todas las instituciones.
+-- Conserva el cierre y reapertura automática de tramos ante severidad 'crítico'.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.fn_impacto_y_notificacion_incidencia()
  RETURNS trigger
@@ -953,8 +974,16 @@ CREATE OR REPLACE FUNCTION public.fn_impacto_y_notificacion_incidencia()
 AS $function$
 DECLARE
     v_otras_criticas INT;
-    v_titulo         VARCHAR(120);
     v_tipo           VARCHAR(30);
+    v_objeto_corto   TEXT;
+    v_objeto_texto   TEXT;
+    v_tipo_rep       VARCHAR;
+    v_rol_rep_etq    TEXT;
+    v_nombre_rep     TEXT;
+    v_gestor_id      INTEGER;
+    v_gestor_nombre  TEXT;
+    v_gestor_texto   TEXT;
+    v_titulo         VARCHAR(120);
     v_mensaje        TEXT;
 BEGIN
     -- A) Actualización de EstadoOperativo en TRAMO si la incidencia es crítica
@@ -980,42 +1009,149 @@ BEGIN
         END IF;
     END IF;
 
-    -- B) Acuse de recibo formal cuando un visitante o guía registra un reporte preliminar
+    -- Solo emitimos notificaciones en creación o al verificarse/activarse la incidencia
+    IF NOT (
+        (TG_OP = 'INSERT' AND NEW.Estatus IN ('preliminar', 'activo'))
+        OR (TG_OP = 'UPDATE' AND NEW.Estatus = 'activo' AND OLD.Estatus <> 'activo')
+    ) THEN
+        RETURN NEW;
+    END IF;
+
+    -- Preparar tipo de notificación y descripción del objeto afectado
+    IF NEW.NombreHito IS NOT NULL THEN
+        v_tipo         := 'hito_cerrado';
+        v_objeto_corto := NEW.NombreHito;
+        v_objeto_texto := 'el hito «' || NEW.NombreHito || '»';
+    ELSE
+        v_tipo         := 'obstáculo_ruta';
+        v_objeto_corto := 'vía ' || NEW.CodigoVia || ' (Tramo ' || NEW.NumeroTramo || ')';
+        v_objeto_texto := 'la vía ' || NEW.CodigoVia || ' (Tramo ' || NEW.NumeroTramo || ')';
+    END IF;
+
+    -- Resolver rol y nombre del reportante directamente desde tablas base (sin depender de 06a)
+    v_tipo_rep := CASE
+        WHEN EXISTS (SELECT 1 FROM visitante   WHERE IdUsuario = NEW.IdUsuarioReporta) THEN 'visitante'
+        WHEN EXISTS (SELECT 1 FROM guia        WHERE IdUsuario = NEW.IdUsuarioReporta) THEN 'guia'
+        WHEN EXISTS (SELECT 1 FROM funcionario WHERE IdUsuario = NEW.IdUsuarioReporta) THEN 'funcionario'
+        ELSE 'usuario'
+    END;
+
+    v_rol_rep_etq := CASE v_tipo_rep
+        WHEN 'guia'        THEN 'guía'
+        WHEN 'visitante'   THEN 'visitante'
+        WHEN 'funcionario' THEN 'funcionario'
+        ELSE 'usuario'
+    END;
+
+    v_nombre_rep := COALESCE(
+        (SELECT Nombres || ' ' || Apellidos FROM visitante   WHERE IdUsuario = NEW.IdUsuarioReporta),
+        (SELECT Nombres || ' ' || Apellidos FROM guia        WHERE IdUsuario = NEW.IdUsuarioReporta),
+        (SELECT Nombres || ' ' || Apellidos FROM funcionario WHERE IdUsuario = NEW.IdUsuarioReporta),
+        'Usuario #' || NEW.IdUsuarioReporta
+    );
+
+    -- B) Reporte preliminar registrado por un visitante o guía
     IF TG_OP = 'INSERT' AND NEW.Estatus = 'preliminar' THEN
-        IF NEW.NombreHito IS NOT NULL THEN
-            v_tipo := 'hito_cerrado';
-            v_titulo := left('Reporte #' || NEW.NumeroReporte || ' en revisión: ' || NEW.NombreHito, 120);
-            v_mensaje := 'Tu reporte #' || NEW.NumeroReporte || ' sobre el hito «' || NEW.NombreHito
-                || '» (severidad ' || NEW.Severidad
-                || ') fue recibido y se encuentra en proceso de revisión por un funcionario. Detalle: '
-                || NEW.Narrativa;
-        ELSE
-            v_tipo := 'obstáculo_ruta';
-            v_titulo := left('Reporte #' || NEW.NumeroReporte || ' en revisión: vía ' || NEW.CodigoVia || ' (Tramo ' || NEW.NumeroTramo || ')', 120);
-            v_mensaje := 'Tu reporte #' || NEW.NumeroReporte || ' sobre la vía ' || NEW.CodigoVia
-                || ' (Tramo ' || NEW.NumeroTramo || ', severidad ' || NEW.Severidad
-                || ') fue recibido y se encuentra en proceso de revisión por un funcionario. Detalle: '
-                || NEW.Narrativa;
-        END IF;
+        -- B.1) Acuse al reportante (visitante o guía): en proceso de verificación
+        v_titulo  := left('Reporte #' || NEW.NumeroReporte || ' en verificación: ' || v_objeto_corto, 120);
+        v_mensaje := 'Tu reporte #' || NEW.NumeroReporte || ' sobre ' || v_objeto_texto
+            || ' (severidad ' || NEW.Severidad
+            || ') fue recibido y está siendo verificado por un funcionario. Detalle: '
+            || NEW.Narrativa;
 
         INSERT INTO NOTIFICACION (Titulo, Mensaje, TipoNotificacion, IdUsuario)
         VALUES (v_titulo, v_mensaje, v_tipo, NEW.IdUsuarioReporta);
 
-    -- C) Emisión de notificación automática cuando la incidencia pasa a 'activo'
-    ELSIF NEW.Estatus = 'activo' AND (TG_OP = 'INSERT' OR OLD.Estatus <> 'activo') THEN
-        IF NEW.NombreHito IS NOT NULL THEN
-            v_tipo := 'hito_cerrado';
-            v_titulo := left('Incidencia activa en hito: ' || NEW.NombreHito, 120);
-        ELSE
-            v_tipo := 'obstáculo_ruta';
-            v_titulo := left('Incidencia vial en vía ' || NEW.CodigoVia || ' (Tramo ' || NEW.NumeroTramo || ')', 120);
-        END IF;
+        -- B.2) Alerta a todos los funcionarios sobre el nuevo reporte por verificar
+        v_titulo  := left('Nuevo reporte #' || NEW.NumeroReporte || ' por verificar: ' || v_objeto_corto, 120);
+        v_mensaje := 'El ' || v_rol_rep_etq || ' ' || v_nombre_rep
+            || ' reportó la incidencia #' || NEW.NumeroReporte || ' [' || NEW.Severidad
+            || '] sobre ' || v_objeto_texto || ' (pendiente de verificación). Detalle: '
+            || NEW.Narrativa;
 
         INSERT INTO NOTIFICACION (Titulo, Mensaje, TipoNotificacion, IdUsuario)
-        VALUES (v_titulo, NEW.Narrativa, v_tipo, NEW.IdUsuarioReporta);
+        SELECT v_titulo, v_mensaje, v_tipo, f.IdUsuario
+          FROM funcionario f
+         WHERE f.IdUsuario <> NEW.IdUsuarioReporta;
+
+        -- B.3) Alerta a todas las instituciones sobre el nuevo reporte registrado
+        v_mensaje := 'El ' || v_rol_rep_etq || ' ' || v_nombre_rep
+            || ' reportó la incidencia #' || NEW.NumeroReporte || ' [' || NEW.Severidad
+            || '] sobre ' || v_objeto_texto || ' (pendiente de verificación por un funcionario). Detalle: '
+            || NEW.Narrativa;
+
+        INSERT INTO NOTIFICACION (Titulo, Mensaje, TipoNotificacion, IdUsuario)
+        SELECT v_titulo, v_mensaje, v_tipo, i.IdUsuario
+          FROM institucion i
+         WHERE i.IdUsuario <> NEW.IdUsuarioReporta;
+
+    -- C) Reporte directo de un funcionario (nace 'activo' / verificado en el acto)
+    ELSIF TG_OP = 'INSERT' AND NEW.Estatus = 'activo' THEN
+        -- C.1) Confirmación al funcionario reportante
+        v_titulo  := left('Incidencia #' || NEW.NumeroReporte || ' registrada y verificada: ' || v_objeto_corto, 120);
+        v_mensaje := 'Reportaste y verificaste la incidencia #' || NEW.NumeroReporte || ' [' || NEW.Severidad
+            || '] sobre ' || v_objeto_texto || '. Queda activa bajo tu gestión. Detalle: '
+            || NEW.Narrativa;
+
+        INSERT INTO NOTIFICACION (Titulo, Mensaje, TipoNotificacion, IdUsuario)
+        VALUES (v_titulo, v_mensaje, v_tipo, NEW.IdUsuarioReporta);
+
+        -- C.2) Notificación al resto de funcionarios y a todas las instituciones
+        v_titulo  := left('Nueva incidencia #' || NEW.NumeroReporte || ' verificada: ' || v_objeto_corto, 120);
+        v_mensaje := 'El ' || v_rol_rep_etq || ' ' || v_nombre_rep
+            || ' reportó y verificó la incidencia #' || NEW.NumeroReporte || ' [' || NEW.Severidad
+            || '] sobre ' || v_objeto_texto || '. Detalle: ' || NEW.Narrativa;
+
+        INSERT INTO NOTIFICACION (Titulo, Mensaje, TipoNotificacion, IdUsuario)
+        SELECT v_titulo, v_mensaje, v_tipo, dest.IdUsuario
+          FROM (
+              SELECT f.IdUsuario FROM funcionario f WHERE f.IdUsuario <> NEW.IdUsuarioReporta
+              UNION
+              SELECT i.IdUsuario FROM institucion i WHERE i.IdUsuario <> NEW.IdUsuarioReporta
+          ) dest;
+
+    -- D) Verificación / confirmación de un reporte preliminar ('preliminar' -> 'activo')
+    ELSIF TG_OP = 'UPDATE' AND NEW.Estatus = 'activo' AND OLD.Estatus <> 'activo' THEN
+        -- Identificar al funcionario verificador desde GESTIONA (o contexto de sesión si se confirmó vía Módulo C)
+        SELECT f.IdUsuario, f.Nombres || ' ' || f.Apellidos
+          INTO v_gestor_id, v_gestor_nombre
+          FROM gestiona g
+          JOIN funcionario f ON f.CedulaFuncionario = g.CedulaFuncionario
+         WHERE g.NumeroReporte = NEW.NumeroReporte;
+
+        IF v_gestor_id IS NULL THEN
+            SELECT f.IdUsuario, f.Nombres || ' ' || f.Apellidos
+              INTO v_gestor_id, v_gestor_nombre
+              FROM funcionario f
+             WHERE f.IdUsuario = NULLIF(current_setting('app.id_usuario', true), '')::INTEGER;
+        END IF;
+
+        v_gestor_texto := COALESCE(v_gestor_nombre, 'un funcionario');
+
+        -- D.1) Notificación al reportante (visitante o guía) de que su incidencia fue verificada
+        v_titulo  := left('Incidencia #' || NEW.NumeroReporte || ' verificada: ' || v_objeto_corto, 120);
+        v_mensaje := 'Tu reporte #' || NEW.NumeroReporte || ' sobre ' || v_objeto_texto
+            || ' fue verificado y activado por ' || v_gestor_texto
+            || ' (severidad ' || NEW.Severidad || '). Detalle: ' || NEW.Narrativa;
+
+        INSERT INTO NOTIFICACION (Titulo, Mensaje, TipoNotificacion, IdUsuario)
+        VALUES (v_titulo, v_mensaje, v_tipo, NEW.IdUsuarioReporta);
+
+        -- D.2) Notificación a todos los funcionarios y a todas las instituciones
+        v_mensaje := 'La incidencia #' || NEW.NumeroReporte || ' [' || NEW.Severidad
+            || '] sobre ' || v_objeto_texto || ' (reportada por ' || v_rol_rep_etq || ' ' || v_nombre_rep
+            || ') fue verificada y activada por ' || v_gestor_texto || '. Detalle: ' || NEW.Narrativa;
+
+        INSERT INTO NOTIFICACION (Titulo, Mensaje, TipoNotificacion, IdUsuario)
+        SELECT v_titulo, v_mensaje, v_tipo, dest.IdUsuario
+          FROM (
+              SELECT f.IdUsuario FROM funcionario f WHERE f.IdUsuario <> NEW.IdUsuarioReporta
+              UNION
+              SELECT i.IdUsuario FROM institucion i WHERE i.IdUsuario <> NEW.IdUsuarioReporta
+          ) dest;
     END IF;
 
     RETURN NEW;
 END;
 $function$;
-COMMENT ON FUNCTION public.fn_impacto_y_notificacion_incidencia() IS 'VA-B-01: acuse de recibo en preliminar, alerta al activarse y cierre de tramo crítico · Autoría: Aaron Rojas';
+COMMENT ON FUNCTION public.fn_impacto_y_notificacion_incidencia() IS 'VA-B-01: notificaciones a reportante (visitante/guía), funcionarios e instituciones al reportar y verificar + cierre de tramo crítico · Autoría: Aaron Rojas';
