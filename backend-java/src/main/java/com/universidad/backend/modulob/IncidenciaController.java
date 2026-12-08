@@ -292,18 +292,18 @@ public class IncidenciaController {
                     "La incidencia #" + numeroReporte + " no existe o ya no se encuentra en estatus «preliminar».");
         }
 
+        // Al insertar en GESTIONA con FechaHoraCierre poblada, trg_gestiona_activar_incidencia
+        // pasa el reporte preliminar directamente a 'resuelto' sin activarlo ni disparar
+        // alertas de incidencia verificada.
         jdbc.update("""
-                INSERT INTO gestiona (NumeroReporte, CedulaFuncionario, FechaHoraValidacion)
-                SELECT NumeroReporte, ?, GREATEST(LOCALTIMESTAMP, FechaHoraDeteccion)
+                INSERT INTO gestiona (NumeroReporte, CedulaFuncionario, FechaHoraValidacion, FechaHoraCierre)
+                SELECT NumeroReporte,
+                       ?,
+                       GREATEST(LOCALTIMESTAMP, FechaHoraDeteccion),
+                       GREATEST(LOCALTIMESTAMP, FechaHoraDeteccion)
                   FROM incidencia
                  WHERE NumeroReporte = ?""",
                 cedula, numeroReporte);
-
-        jdbc.update("""
-                UPDATE gestiona
-                   SET FechaHoraCierre = GREATEST(LOCALTIMESTAMP, FechaHoraValidacion)
-                 WHERE NumeroReporte = ? AND CedulaFuncionario = ?""",
-                numeroReporte, cedula);
 
         return ok("Reporte preliminar #" + numeroReporte + " descartado y cerrado.",
                 "incidencia", obtener(numeroReporte));

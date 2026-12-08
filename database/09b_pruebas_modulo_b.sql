@@ -8,7 +8,7 @@
 --
 -- Cómo funciona en Supabase SQL Editor:
 --   · Ejecuta todo este archivo de una sola vez (Run).
---   · Corre 61 pruebas positivas y negativas dentro de una subtransacción que se
+--   · Corre 64 pruebas positivas y negativas dentro de una subtransacción que se
 --     revierte automáticamente al terminar (0 residuos en las 46 tablas y en la bitácora)
 --     y muestra la tabla completa de resultados directamente en la pestaña «Results».
 -- =============================================================================
@@ -43,12 +43,15 @@ DECLARE
     v_doc_num_vis    VARCHAR(30);
     v_id_guia        INTEGER;
     v_id_funcionario INTEGER;
+    v_id_func_2      INTEGER;
     v_ced_func       VARCHAR(20);
     v_id_comercio    INTEGER;
     v_id_institucion INTEGER;
 
     -- Variables auxiliares de incidencias, prórrogas y procedimientos
     v_inc_vis        INTEGER;
+    v_inc_guia       INTEGER;
+    v_inc_desc       INTEGER;
     v_inc_func       INTEGER;
     v_inc_sinruta    INTEGER;
     v_inc_prelim     INTEGER;
@@ -77,6 +80,8 @@ BEGIN
         SELECT IdUsuario INTO v_id_guia FROM guia ORDER BY IdUsuario LIMIT 1;
         SELECT IdUsuario, CedulaFuncionario INTO v_id_funcionario, v_ced_func
           FROM funcionario ORDER BY IdUsuario LIMIT 1;
+        SELECT IdUsuario INTO v_id_func_2
+          FROM funcionario WHERE IdUsuario <> v_id_funcionario ORDER BY IdUsuario LIMIT 1;
         SELECT IdUsuario INTO v_id_comercio FROM comercio ORDER BY IdUsuario LIMIT 1;
         SELECT IdUsuario INTO v_id_institucion FROM institucion ORDER BY IdUsuario LIMIT 1;
 
@@ -567,12 +572,15 @@ BEGIN
         SELECT Estatus INTO v_txt FROM incidencia WHERE NumeroReporte = v_inc_vis;
         SELECT COUNT(*) INTO v_cnt FROM gestiona WHERE NumeroReporte = v_inc_vis;
         IF v_txt = 'preliminar' AND v_cnt = 0
-           AND (SELECT EstadoOperativo FROM tramo WHERE CodigoVia = 'VIA-TST-01' AND NumeroTramo = 1) = 'habilitado' THEN
+           AND (SELECT EstadoOperativo FROM tramo WHERE CodigoVia = 'VIA-TST-01' AND NumeroTramo = 1) = 'habilitado'
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_visitante   AND TipoNotificacion = 'obstáculo_ruta' AND Titulo LIKE 'Reporte #' || v_inc_vis || ' en verificación:%')
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_funcionario AND TipoNotificacion = 'obstáculo_ruta' AND Titulo LIKE 'Nuevo reporte #' || v_inc_vis || ' por verificar:%')
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_institucion AND TipoNotificacion = 'obstáculo_ruta' AND Titulo LIKE 'Nuevo reporte #' || v_inc_vis || ' por verificar:%') THEN
             v_ok := v_ok + 1;
-            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'OK', 'bloque', 'RR-B-11(a)', 'resultado', 'Reporte de visitante forzado a «preliminar», sin GESTIONA y sin cerrar tramo aún');
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'OK', 'bloque', 'RR-B-11(a)/VA-B-01', 'resultado', 'Reporte de visitante nace «preliminar», sin cerrar tramo, con acuse y alertas a funcionario e institución');
         ELSE
             v_fail := v_fail + 1;
-            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'FAIL', 'bloque', 'RR-B-11(a)', 'resultado', 'Estatus o gestión inicial incorrectos');
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'FAIL', 'bloque', 'RR-B-11(a)/VA-B-01', 'resultado', 'Fallo en estatus preliminar o notificaciones a visitante/funcionario/institución');
         END IF;
 
         -- REQ-B-08 (negativo): no se puede prorrogar una incidencia preliminar
@@ -616,12 +624,14 @@ BEGIN
         IF v_txt = 'activo'
            AND (SELECT EstadoOperativo FROM tramo WHERE CodigoVia = 'VIA-TST-01' AND NumeroTramo = 1) = 'cierre total'
            AND v_bool = FALSE
-           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_visitante AND TipoNotificacion = 'obstáculo_ruta' AND Mensaje = 'Hundimiento severo en prueba 8A') THEN
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_visitante   AND TipoNotificacion = 'obstáculo_ruta' AND Titulo LIKE 'Incidencia #' || v_inc_vis || ' verificada:%' AND Mensaje LIKE '%Hundimiento severo en prueba 8A%')
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_funcionario AND TipoNotificacion = 'obstáculo_ruta' AND Titulo LIKE 'Incidencia #' || v_inc_vis || ' verificada:%')
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_institucion AND TipoNotificacion = 'obstáculo_ruta' AND Titulo LIKE 'Incidencia #' || v_inc_vis || ' verificada:%') THEN
             v_ok := v_ok + 1;
-            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'OK', 'bloque', 'VA-B-01/RR-B-14(b)', 'resultado', 'Activar crítica cierra tramo, emite notificación y marca DisponibleTransbordo=FALSE');
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'OK', 'bloque', 'VA-B-01/RR-B-14(b)', 'resultado', 'Verificar crítica cierra tramo, marca DisponibleTransbordo=FALSE y notifica a reportante, funcionarios e instituciones');
         ELSE
             v_fail := v_fail + 1;
-            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'FAIL', 'bloque', 'VA-B-01/RR-B-14(b)', 'resultado', 'No aplicó cierre total, notificación o DisponibleTransbordo=FALSE');
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'FAIL', 'bloque', 'VA-B-01/RR-B-14(b)', 'resultado', 'No aplicó cierre total, DisponibleTransbordo=FALSE o notificaciones de verificación');
         END IF;
 
         -- RR-B-13 / RE-18 (negativo): prórroga <= fecha estimada original
@@ -801,12 +811,81 @@ BEGIN
 
         IF (SELECT Estatus FROM incidencia WHERE NumeroReporte = v_inc_func) = 'activo'
            AND EXISTS (SELECT 1 FROM gestiona WHERE NumeroReporte = v_inc_func AND CedulaFuncionario = v_ced_func)
-           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_funcionario AND TipoNotificacion = 'hito_cerrado' AND Mensaje = 'Mantenimiento preventivo de prueba 8A en hito') THEN
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_funcionario AND TipoNotificacion = 'hito_cerrado' AND Titulo LIKE 'Incidencia #' || v_inc_func || ' registrada y verificada:%' AND Mensaje LIKE '%Mantenimiento preventivo de prueba 8A en hito%')
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_institucion AND TipoNotificacion = 'hito_cerrado' AND Titulo LIKE 'Nueva incidencia #' || v_inc_func || ' verificada:%')
+           AND (v_id_func_2 IS NULL OR EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_func_2 AND TipoNotificacion = 'hito_cerrado' AND Titulo LIKE 'Nueva incidencia #' || v_inc_func || ' verificada:%')) THEN
             v_ok := v_ok + 1;
-            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'OK', 'bloque', 'RR-B-11(b)', 'resultado', 'Reporte de funcionario nace «activo», auto-gestionado y con alerta hito_cerrado');
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'OK', 'bloque', 'RR-B-11(b)/VA-B-01', 'resultado', 'Reporte de funcionario nace «activo», auto-gestionado y notifica a funcionarios e instituciones');
         ELSE
             v_fail := v_fail + 1;
-            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'FAIL', 'bloque', 'RR-B-11(b)', 'resultado', 'Fallo en activación/gestión automática de funcionario');
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'FAIL', 'bloque', 'RR-B-11(b)/VA-B-01', 'resultado', 'Fallo en activación automática o notificaciones a funcionarios/institución');
+        END IF;
+
+        -- VA-B-01 (positivo): guía reporta incidencia -> nace 'preliminar', recibe acuse de verificación y alerta a funcionario e institución
+        v_paso := v_paso + 1;
+        INSERT INTO incidencia (
+            FechaHoraDeteccion, FechaEstimadaResolucion, Narrativa, Severidad,
+            EstadoHito, MunicipioHito, ParroquiaHito, NombreHito, IdUsuarioReporta
+        ) VALUES (
+            date_trunc('minute', LOCALTIMESTAMP) - INTERVAL '20 minutes',
+            LOCALTIMESTAMP + INTERVAL '2 days',
+            'Baranda floja reportada por guía en prueba 8A',
+            'medio',
+            'Distrito Capital', 'Libertador', 'Catedral', 'Catedral de Caracas',
+            v_id_guia
+        ) RETURNING NumeroReporte INTO v_inc_guia;
+
+        IF (SELECT Estatus FROM incidencia WHERE NumeroReporte = v_inc_guia) = 'preliminar'
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_guia        AND TipoNotificacion = 'hito_cerrado' AND Titulo LIKE 'Reporte #' || v_inc_guia || ' en verificación:%' AND Mensaje LIKE '%está siendo verificado%')
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_funcionario AND TipoNotificacion = 'hito_cerrado' AND Titulo LIKE 'Nuevo reporte #' || v_inc_guia || ' por verificar:%')
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_institucion AND TipoNotificacion = 'hito_cerrado' AND Titulo LIKE 'Nuevo reporte #' || v_inc_guia || ' por verificar:%') THEN
+            v_ok := v_ok + 1;
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'OK', 'bloque', 'VA-B-01 GUÍA', 'resultado', 'Reporte de guía nace «preliminar», notifica al guía que está siendo verificado y alerta a funcionarios e instituciones');
+        ELSE
+            v_fail := v_fail + 1;
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'FAIL', 'bloque', 'VA-B-01 GUÍA', 'resultado', 'Fallo en acuse al guía o alertas a funcionarios e instituciones');
+        END IF;
+
+        -- VA-B-01 (positivo): verificación del reporte del guía notifica al guía, funcionarios e instituciones
+        v_paso := v_paso + 1;
+        INSERT INTO gestiona (NumeroReporte, CedulaFuncionario, FechaHoraValidacion)
+        VALUES (v_inc_guia, v_ced_func, date_trunc('minute', LOCALTIMESTAMP) - INTERVAL '5 minutes');
+
+        IF (SELECT Estatus FROM incidencia WHERE NumeroReporte = v_inc_guia) = 'activo'
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_guia        AND TipoNotificacion = 'hito_cerrado' AND Titulo LIKE 'Incidencia #' || v_inc_guia || ' verificada:%')
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_funcionario AND TipoNotificacion = 'hito_cerrado' AND Titulo LIKE 'Incidencia #' || v_inc_guia || ' verificada:%')
+           AND EXISTS (SELECT 1 FROM notificacion WHERE IdUsuario = v_id_institucion AND TipoNotificacion = 'hito_cerrado' AND Titulo LIKE 'Incidencia #' || v_inc_guia || ' verificada:%') THEN
+            v_ok := v_ok + 1;
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'OK', 'bloque', 'VA-B-01 VERIF', 'resultado', 'Verificar reporte de guía activa la incidencia y notifica al guía, funcionarios e instituciones');
+        ELSE
+            v_fail := v_fail + 1;
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'FAIL', 'bloque', 'VA-B-01 VERIF', 'resultado', 'Fallo al notificar verificación al guía, funcionarios o instituciones');
+        END IF;
+
+        -- REQ-B-07 (positivo): descarte directo (GESTIONA con FechaHoraCierre) pasa a 'resuelto' sin activar ni emitir alerta de verificación
+        v_paso := v_paso + 1;
+        INSERT INTO incidencia (
+            FechaHoraDeteccion, FechaEstimadaResolucion, Narrativa, Severidad,
+            CodigoVia, NumeroTramo, IdUsuarioReporta
+        ) VALUES (
+            date_trunc('minute', LOCALTIMESTAMP) - INTERVAL '10 minutes',
+            LOCALTIMESTAMP + INTERVAL '1 day',
+            'Reporte duplicado para descarte directo 8A',
+            'crítico',
+            'VIA-TST-01', 2, v_id_guia
+        ) RETURNING NumeroReporte INTO v_inc_desc;
+
+        INSERT INTO gestiona (NumeroReporte, CedulaFuncionario, FechaHoraValidacion, FechaHoraCierre)
+        VALUES (v_inc_desc, v_ced_func, date_trunc('minute', LOCALTIMESTAMP), date_trunc('minute', LOCALTIMESTAMP));
+
+        IF (SELECT Estatus FROM incidencia WHERE NumeroReporte = v_inc_desc) = 'resuelto'
+           AND (SELECT EstadoOperativo FROM tramo WHERE CodigoVia = 'VIA-TST-01' AND NumeroTramo = 2) = 'habilitado'
+           AND NOT EXISTS (SELECT 1 FROM notificacion WHERE Titulo LIKE 'Incidencia #' || v_inc_desc || ' verificada:%') THEN
+            v_ok := v_ok + 1;
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'OK', 'bloque', 'REQ-B-07 DESCARTE', 'resultado', 'Descarte directo pasa preliminar->resuelto sin cerrar tramo ni emitir falsa alerta de verificación');
+        ELSE
+            v_fail := v_fail + 1;
+            v_logs := v_logs || jsonb_build_object('nro', v_paso, 'estado', 'FAIL', 'bloque', 'REQ-B-07 DESCARTE', 'resultado', 'El descarte directo activó el tramo o emitió falsa notificación de verificación');
         END IF;
 
         -- RR-B-14 (a) (negativo): parada activa cuyo único tramo está en 'cierre total'

@@ -169,11 +169,11 @@ async function enviar() {
       <p class="aviso" :class="esFuncionario ? 'alerta' : 'info'">
         <Icono :nombre="esFuncionario ? 'incidencia' : 'info'" :tam="16" />
         <span v-if="esFuncionario">
-          <b>Reporte de funcionario (RR-B-11 a):</b> la incidencia nacerá directamente en estatus <b>«activo»</b> asignada a tu gestión en <code>GESTIONA</code> y emitirá las alertas <code>VA-B-01</code>.
+          <b>Reporte de funcionario (RR-B-11 a):</b> la incidencia nacerá directamente en estatus <b>«activo»</b> (verificada) asignada a tu gestión en <code>GESTIONA</code> y notificará automáticamente a los funcionarios e instituciones (<code>VA-B-01</code>).
           Si seleccionas un tramo con severidad <b>«crítico»</b>, PostgreSQL actualizará automáticamente el tramo a <b>«cierre total»</b>.
         </span>
         <span v-else>
-          <b>Reporte ciudadano (RR-B-10 / RR-B-11 a):</b> tu reporte quedará registrado en estatus <b>«preliminar»</b> para que un funcionario público lo verifique y valide, y recibirás una notificación confirmando que está en proceso de revisión.
+          <b>Reporte ciudadano (RR-B-10 / RR-B-11 a):</b> tu reporte quedará registrado en estatus <b>«preliminar»</b>; recibirás una notificación confirmando que está siendo verificado y se alertará automáticamente a los funcionarios e instituciones para su validación.
         </span>
       </p>
 
