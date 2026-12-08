@@ -45,6 +45,8 @@ export const MENU: Record<TipoActor, OpcionMenu[]> = {
   ],
   guia: [
     INICIO,
+    A('Explorar hitos', 'a-explorar', 'explorar'),
+    A('Agenda cultural', 'a-agenda', 'agenda'),
     B_OK('Rutas y consultas', '/b/rutas', 'ruta'),
     C('Servicios', '/c/servicios', 'servicios'),
     C('Experiencias', '/c/experiencias', 'experiencia'),
@@ -58,6 +60,7 @@ export const MENU: Record<TipoActor, OpcionMenu[]> = {
     INICIO,
     A('Hitos', 'a-hitos', 'hito'),
     A('Eventos', 'a-eventos', 'eventos'),
+    A('Valoraciones de rutas', 'a-valoraciones', 'estrella'),
     B_OK('Rutas y consultas', '/b/rutas', 'ruta'),
     C('Funcionarios', '/c/funcionarios', 'funcionarios'),
     C('Servicios', '/c/servicios', 'servicios'),
@@ -77,7 +80,10 @@ export const MENU: Record<TipoActor, OpcionMenu[]> = {
   ],
   admin: [
     SEG('Bitácora de auditoría', '/auditoria/bitacora', 'escudo'),
-    A('Hitos y territorio', 'a-hitos', 'hito'),
+    A('Hitos', 'a-hitos', 'hito'),
+    A('División territorial', 'a-territorio', 'ubicacion'),
+    A('Categorías', 'a-categorias', 'tag'),
+    A('Anclajes RA', 'a-anclajes', 'camara'),
     A('Eventos', 'a-eventos', 'eventos'),
     B_OK('Red vial y paradas', '/b/red-vial', 'tramo'),
     B_OK('Rutas fijas', '/b/rutas', 'ruta'),

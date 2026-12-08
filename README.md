@@ -330,11 +330,14 @@ Backend: `moduloa/ModuloAController.java` (`/api/a/**`). Frontend: `views/a/`.
 
 | Pantalla | Rol | Qué hace |
 |---|---|---|
-| Explorar / Hitos (`HitosView.vue`) | Visitante, institución, admin | Tabla de hitos con filtros; ficha integral **CON-01**; modelos 3D cercanos **CON-05** (Haversine); CRUD de hitos solo para el administrador (REQ-A-03) |
-| Agenda cultural / Eventos (`EventosView.vue`) | Visitante (lectura), institución y admin (CRUD) | Eventos con su hito sede (REQ-A-06, `se_celebra_en`) |
-| Mis recorridos (`RecorridosView.vue`) | Visitante | Iniciar una ruta y terminarla como completada o abandonada (REQ-A-08) |
-| Mis visitas (`VisitasView.vue`) | Visitante | Registrar el paso por un hito (REQ-A-09) |
-| Valoraciones (`ValoracionesView.vue`) | Visitante | Evaluar rutas completadas o hitos visitados (RR-A-09) y **CON-04** valoraciones de una ruta |
+| M-09, M-13, M-23, M-24 · Explorar / Hitos (`HitosView.vue`) | Visitante y guía (consulta), institución, admin | Tabla de hitos con filtros; ficha integral **CON-01**; modelos 3D cercanos **CON-05** (Haversine) y **vista de cámara M-13**; CRUD de hitos con categorías (RR-A-03) y horario por día (RR-A-05), solo administrador |
+| M-22 · División territorial (`TerritorioView.vue`) | Admin | CRUD de estados, municipios y parroquias (REQ-A-01 a 03): se crean juntos por RR-A-01/RR-A-02 (triggers diferidos), renombrar propaga con ON UPDATE CASCADE y el borrado respeta ON DELETE RESTRICT |
+| M-25 · Catálogo de categorías (`CategoriasView.vue`) | Admin | CRUD de categorías (REQ-A-05) con cuántos hitos y rutas clasifica cada una; no se borra una en uso |
+| M-26, M-27 · Agenda cultural / Eventos (`EventosView.vue`) | Visitante y guía (lectura), institución y admin (CRUD) | Eventos con su hito sede (REQ-A-06, `se_celebra_en`) |
+| M-28 · Anclajes de realidad aumentada (`AnclajesView.vue`) | Admin | CRUD de `ANCLAJE_RA` por hito (REQ-A-07); número correlativo por trigger; previsualización con la vista de cámara M-13 |
+| M-29, M-30 · Mis recorridos (`RecorridosView.vue`) | Visitante | **VA-A-04 ¿Estará abierto cuando llegue?**: hora de llegada a cada hito (suma acumulada de traslados y permanencias con función de ventana) contra su horario de ese día, con hora de salida sugerida; iniciar y terminar recorridos (REQ-A-08) |
+| M-31 · Mis visitas (`VisitasView.vue`) | Visitante | **VA-A-02 check-in por cercanía**: hitos a menos de 50 m (Haversine) separados por diferencia de altura; registrar la visita (REQ-A-09) |
+| M-12, M-32 · Valoraciones (`ValoracionesView.vue`) | Visitante; institución (solo CON-04) | Evaluar rutas completadas o hitos visitados (RR-A-09) y **CON-04** valoraciones de una ruta |
 | REP-A-01 a REP-A-05 (`reportes/RepA0x.vue`) | Admin, institución, guía | Filtros por territorio, indicadores, top 5 y tabla |
 
 ### 5.5 Pantallas web del módulo C (Nadibeth Buiz)

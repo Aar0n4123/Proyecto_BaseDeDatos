@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Módulo A · Valoraciones (REQ-A-10): mis evaluaciones, evaluar una ruta completada o un hito
-// visitado (RR-A-09 en 04a) y CON-04 · valoraciones de una ruta · Autoría: Stephany Trias
+// visitado (RR-A-09 en 04a) y CON-04 · valoraciones de una ruta (M-12, también para la
+// institución, que solo consulta) · Autoría: Stephany Trias
 import { computed, onMounted, reactive, ref } from 'vue'
 import { http, mensajeError } from '@/api/http'
+import { sesion } from '@/stores/sesion'
 import { avisar } from '@/stores/ui'
 import { numero } from '@/lib/formato'
 import type { Columna } from '@/config/reportes'
@@ -11,6 +13,7 @@ import Icono from '@/components/Icono.vue'
 import Kpi from '@/components/Kpi.vue'
 
 type Fila = Record<string, any>
+const esVisitante = computed(() => sesion.usuario?.tipoActor === 'visitante')
 const mias = ref<Fila[]>([])
 const hitos = ref<Fila[]>([])
 const rutas = ref<Fila[]>([])
@@ -27,7 +30,7 @@ const claveRuta = (r: Fila) => [r.estado, r.municipio, r.ruta].join('|')
 
 async function cargar() {
   try {
-    const [m, c] = await Promise.all([http.get('/a/mis-evaluaciones'), http.get('/a/catalogos')])
+    const [m, c] = await Promise.all([esVisitante.value ? http.get('/a/mis-evaluaciones') : Promise.resolve({ data: [] }), http.get('/a/catalogos')])
     mias.value = m.data
     hitos.value = c.data.hitos
     rutas.value = c.data.rutas
@@ -72,13 +75,13 @@ async function consultar() {
 
 <template>
   <div class="pila">
-    <div class="kpis">
+    <div v-if="esVisitante" class="kpis">
       <Kpi icono="estrella" tono="azul" :valor="numero(mias.length)" etiqueta="Mis evaluaciones" />
       <Kpi icono="ruta" tono="verde" :valor="numero(mias.filter((m) => m.tipo === 'ruta').length)" etiqueta="De rutas" />
       <Kpi icono="hito" tono="naranja" :valor="numero(mias.filter((m) => m.tipo === 'hito').length)" etiqueta="De hitos" />
     </div>
 
-    <section class="tarjeta">
+    <section v-if="esVisitante" class="tarjeta">
       <h2>Evaluar una ruta o un hito</h2>
       <small class="sub">RR-A-09: solo puedes evaluar una ruta que completaste o un hito que visitaste; si no, la base lo rechaza.</small>
       <form class="pila mt" @submit.prevent="evaluar">
@@ -100,7 +103,7 @@ async function consultar() {
       </form>
     </section>
 
-    <section class="tarjeta">
+    <section v-if="esVisitante" class="tarjeta">
       <h2>Mis evaluaciones</h2>
       <TablaDatos :filas="mias" :columnas="columnasMias">
         <template #acciones="{ fila }">
