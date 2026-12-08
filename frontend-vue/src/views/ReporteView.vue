@@ -7,7 +7,11 @@ import { buscarReporte } from '@/config/reportes'
 import Icono from '@/components/Icono.vue'
 
 const PANTALLAS: Record<string, ReturnType<typeof defineAsyncComponent>> = {
-  'rep-b-01': defineAsyncComponent(() => import('./reportes/RepB01.vue')),
+  'rep-a-01': defineAsyncComponent(() => import('./reportes/RepA01.vue')),
+  'rep-a-02': defineAsyncComponent(() => import('./reportes/RepA02.vue')),
+  'rep-a-03': defineAsyncComponent(() => import('./reportes/RepA03.vue')),
+  'rep-a-04': defineAsyncComponent(() => import('./reportes/RepA04.vue')),
+  'rep-a-05': defineAsyncComponent(() => import('./reportes/RepA05.vue')),  'rep-b-01': defineAsyncComponent(() => import('./reportes/RepB01.vue')),
   'rep-b-02': defineAsyncComponent(() => import('./reportes/RepB02.vue')),
   'rep-b-03': defineAsyncComponent(() => import('./reportes/RepB03.vue')),
   'rep-b-04': defineAsyncComponent(() => import('./reportes/RepB04.vue')),
