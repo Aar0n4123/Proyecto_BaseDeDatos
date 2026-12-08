@@ -6,7 +6,7 @@ server.port=8081
 # Formato en Supabase Shared Pooler: app_rutas.<project_ref>
 spring.datasource.url=jdbc:postgresql://aws-1-us-east-2.pooler.supabase.com:5432/postgres?prepareThreshold=0&sslmode=require
 spring.datasource.username=app_rutas.uwlmytuwnevwpvrrpiex
-spring.datasource.password=AppRutasVzla2026!Segura
+spring.datasource.password=AQUI_VA_LA_CONTRASEÑA
 spring.datasource.driver-class-name=org.postgresql.Driver
 
 # Configuración de JPA / Hibernate (el esquema se gestiona en database/*.sql)

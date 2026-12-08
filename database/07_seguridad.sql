@@ -88,9 +88,9 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- Cuenta de conexión de Spring Boot (cambiar contraseña en producción con ALTER ROLE app_rutas PASSWORD '...')
+    -- Cuenta de conexión de Spring Boot (reemplazar AQUI_VA_LA_CONTRASEÑA o cambiar luego con ALTER ROLE app_rutas WITH PASSWORD '...')
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_rutas') THEN
-        CREATE ROLE app_rutas LOGIN NOINHERIT PASSWORD 'AppRutasVzla2026!Segura';
+        CREATE ROLE app_rutas LOGIN NOINHERIT PASSWORD 'AQUI_VA_LA_CONTRASEÑA';
     ELSE
         ALTER ROLE app_rutas LOGIN NOINHERIT;
     END IF;
